@@ -29,6 +29,17 @@
 
 <div dir="rtl" markdown="1">
 
+## گیت‌هاب، CI/CD و بروزرسانی اپ
+
+- ریپو: https://github.com/Mahdi-Gholami81/ketabjoo (Public)
+- CI: با هر push به `main`، APK دیباگ به Artifactهای اکشن اضافه می‌شود؛ با هر تگ `v*` (مثل `v1.1.0`)، APK release ساخته و به‌صورت خودکار در **Releases** منتشر می‌شود (`.github/workflows/android.yml`)
+- چک بروزرسانی: اپ در هر اجرا `api.github.com/repos/Mahdi-Gholami81/ketabjoo/releases/latest` را چک می‌کند؛ اگر تگ جدیدتر از نسخه‌ی نصب‌شده باشد، نشان کوچک «🆕 نسخه‌ی جدید — دریافت» در گوشه‌ی پایین صفحه‌ی خانه ظاهر می‌شود و لمسش صفحه‌ی دانلود را باز می‌کند
+- مسیر انتشار نسخه‌ی جدید: `versionName` را در `android/app/build.gradle.kts` بالا ببر → کامیت → تگ `v1.1.0` → `git push origin v1.1.0` → بقیه‌اش خودکار است
+
+</div>
+
+<div dir="rtl" markdown="1">
+
 ## اپ اندروید (کاتلین)
 
 پروژه‌ی بومی اندروید در پوشه‌ی `android/` با ساختار استاندارد Gradle است (کاتلین + Jetpack Compose + OkHttp + Coil، بدون هیچ سرور):
