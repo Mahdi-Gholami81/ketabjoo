@@ -11,8 +11,7 @@ import java.util.concurrent.TimeUnit
  */
 object GithubUpdater {
 
-    // بعد از ساخت ریپو با نام کاربری واقعی تنظیم می‌شود
-    const val REPO_OWNER = "OWNER"
+    const val REPO_OWNER = "Mahdi-Gholami81"
     const val REPO_NAME = "ketabjoo"
 
     val releasePageUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
