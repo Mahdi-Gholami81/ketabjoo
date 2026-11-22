@@ -1,5 +1,8 @@
 name: Android CI
 
+permissions:
+  contents: write   # برای ساخت GitHub Release روی تگ‌ها
+
 on:
   push:
     branches: [ main ]
