@@ -1,0 +1,247 @@
+/* ===== Ketabjoo — API layer for samanpl.ir =====
+ *
+ * Two modes:
+ *  - helper : served by the local Node helper; calls go through /api/proxy/* (no CORS issues on desktop).
+ *  - direct : pure static file; calls go straight to https://www.samanpl.ir (works inside an Android
+ *             WebView with universal access, or from the future Kotlin app that calls the same endpoints).
+ */
+const SAMAN_BASE = 'https://www.samanpl.ir';
+
+const KJ = { mode: 'direct', base: SAMAN_BASE + '/' };
+
+async function initApi() {
+  try {
+    const r = await fetch('/api/health', { cache: 'no-store' });
+    if (r.ok) {
+      const j = await r.json();
+      if (j && j.helper) { KJ.mode = 'helper'; KJ.base = '/api/proxy/'; }
+    }
+  } catch (_) { /* file:// or plain static hosting → direct mode */ }
+  return KJ.mode;
+}
+
+/* every request waits for mode detection so nothing races ahead to the wrong base */
+let readyPromise = null;
+function ensureReady() {
+  if (!readyPromise) readyPromise = initApi();
+  return readyPromise;
+}
+
+const url = (path) => KJ.base + path;
+
+const META_CACHE_TTL = 24 * 60 * 60 * 1000;
+const metaMemo = new Map();
+
+function metaCacheKey(name, qs) { return 'kj_meta_v1::' + name + '::' + qs; }
+
+async function getMeta(path, { qs = '', name = path, cached = true } = {}) {
+  const key = metaCacheKey(name, qs);
+  if (cached) {
+    const hit = metaMemo.get(key);
+    if (hit) return hit;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const { t, v } = JSON.parse(raw);
+        if (Date.now() - t < META_CACHE_TTL) { metaMemo.set(key, v); return v; }
+      }
+    } catch (_) { /* ignore cache errors */ }
+  }
+  const sep = path.includes('?') ? '&' : '?';
+  const data = await getJson(path + sep + qs);
+  if (cached) {
+    metaMemo.set(key, data);
+    try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v: data })); } catch (_) {}
+  }
+  return data;
+}
+
+function cleanJson(text) {
+  return JSON.parse(String(text).replace(/^\uFEFF/, '').trim());
+}
+
+async function getJson(path) {
+  await ensureReady();
+  const r = await fetch(url(path), {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept': 'application/json, text/javascript, */*; q=0.01' },
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + path);
+  return cleanJson(await r.text());
+}
+
+async function postForm(path, body) {
+  await ensureReady();
+  const r = await fetch(url(path), {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+    },
+    body,
+  });
+  return r;
+}
+
+/* ---------- dropdown metadata ---------- */
+
+const listLibTypes   = () => getMeta('RapidSearch/Search/GetLibOrgsType', { name: 'libTypes' })
+  .then(a => a.map(x => ({ id: String(x.OrgId), name: x.OrgName })));
+
+const listOstans   = (typeId)  => getMeta('LSearch/LSearch/GetLibOrgsOstan',  { qs: 'parentId=' + typeId,  name: 'ostan'  + typeId })
+  .then(a => a.map(x => ({ id: String(x.OrgId), name: x.OrgName })));
+
+const listCities   = (ostanId) => getMeta('LSearch/LSearch/GetLibOrgsShahr', { qs: 'parentId=' + ostanId, name: 'shahr'  + ostanId })
+  .then(a => a.map(x => ({ id: String(x.OrgId), name: x.OrgName })));
+
+const listLibs     = (cityId)  => getMeta('LSearch/LSearch/GetLibs',          { qs: 'parentId=' + cityId,  name: 'libs'   + cityId })
+  .then(a => a.map(x => ({ id: String(x.OrgId), name: x.OrgName })));
+
+const listLanguages = () => getMeta('Search/MyLibrarySearch/GetLanguage', { name: 'langs' })
+  .then(a => a.map(x => ({ id: String(x.LanguageNumber), name: x.LanguageNameFarsi })));
+
+const listMaterials = () => getMeta('Search/MyLibrarySearch/GetMaterials', { name: 'mats' })
+  .then(a => a.map(x => ({ id: String(x.ID), name: x.Name })));
+
+const listFields = (matId) => getMeta('Search/ProfessionalSearch/GetCascadeField', { qs: 'MatId=' + matId, name: 'fields' + matId })
+  .then(a => a.map(x => ({ id: x.SubfieldCode, name: x.SearchLable })));
+
+/* ---------- search ---------- */
+
+/* criteria rows 2..10 are sent empty exactly like the original site does */
+function buildCriteria(f) {
+  const p = new URLSearchParams();
+  p.set('OrgIDType',   f.orgType);
+  p.set('OrgIdOstan',  f.ostan);
+  p.set('OrgIdShahr',  f.city);
+  p.set('OrgId',       f.lib);
+  p.set('Language',    f.lang);
+  p.set('MaterialNew', f.mat);
+  p.set('Order',       f.order);
+  p.set('popen1', ' ');  p.set('Field1', f.field);  p.set('types1', f.match);
+  p.set('QS1', f.query); p.set('pclose1', ' ');     p.set('andor1', 'and');
+  for (let i = 2; i <= 10; i++) {
+    p.set('popen' + i, ' '); p.set('Field' + i, 'b200_a'); p.set('types' + i, 'like');
+    p.set('QS' + i, '');     p.set('pclose' + i, ' ');     p.set('andor' + i, 'and');
+  }
+  p.set('noCon', ''); p.set('hRecordNumber', ''); p.set('hNoskheId', '');
+  p.set('hOrgId', ''); p.set('hUserType', ''); p.set('linkNoskheha', '');
+  return p.toString();
+}
+
+function buildGridBody(draw, start, length) {
+  const cols = [
+    ['MaterialID', false], ['RowNumber', true], ['RecordNumber', true], ['Titles', true],
+    ['Creators', true], ['publishercname', true], ['buttontitle', false], ['buttonlist', false],
+  ];
+  const p = new URLSearchParams();
+  p.set('draw', String(draw));
+  cols.forEach(([name, orderable], i) => {
+    p.set(`columns[${i}][data]`, name);
+    p.set(`columns[${i}][name]`, '');
+    p.set(`columns[${i}][searchable]`, 'true');
+    p.set(`columns[${i}][orderable]`, orderable ? 'true' : 'false');
+    p.set(`columns[${i}][search][value]`, '');
+    p.set(`columns[${i}][search][regex]`, 'false');
+  });
+  p.set('order[0][column]', '0');
+  p.set('order[0][dir]', 'asc');
+  p.set('start', String(start));
+  p.set('length', String(length));
+  p.set('search[value]', '');
+  p.set('search[regex]', 'false');
+  return p.toString();
+}
+
+async function search({ filters, page = 1, pageSize = 10 }) {
+  /* 1) submit criteria (server stores them in the session; response body is intentionally empty) */
+  await postForm('ProfessionalSearch/Index', buildCriteria(filters));
+
+  /* 2) fetch the paged result grid */
+  const start = (page - 1) * pageSize;
+  let res = await postForm('ProfessionalSearch/ProSearchGrid', buildGridBody(1, start, pageSize));
+  if (!res.ok) throw new Error('HTTP ' + res.status + ' on ProSearchGrid');
+  let j = cleanJson(await res.text());
+
+  /* session occasionally settles one beat later — one gentle retry on a truly empty first page */
+  if (j && (j.recordsTotal ?? 0) === 0 && page === 1) {
+    await new Promise(r => setTimeout(r, 900));
+    res = await postForm('ProfessionalSearch/ProSearchGrid', buildGridBody(1, start, pageSize));
+    j = cleanJson(await res.text());
+  }
+
+  const rows = (j && Array.isArray(j.data)) ? j.data : [];
+  if (rows.length === 1 && rows[0] && rows[0].onvanAsli === 'NoData') {
+    return { total: 0, rows: [] };
+  }
+  return { total: (j && j.recordsFiltered) || rows.length, rows };
+}
+
+/* ---------- libraries holding a record ---------- */
+
+async function librariesOf(recordNumber, ostan, city) {
+  const path = 'LSearch/LSearch/Libs_Show/?recordnumber=' + encodeURIComponent(recordNumber) +
+               '&OrgIdOstan=' + encodeURIComponent(ostan) +
+               '&OrgIdShahr=' + encodeURIComponent(city);
+  const r = await postForm(path, '{}');
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' on Libs_Show');
+  const data = cleanJson(await r.text());
+  return Array.isArray(data)
+    ? data.filter(x => x.BarcodeLetter !== '-1').map(x => ({ orgId: String(x.OrgId), name: x.OrgName }))
+    : [];
+}
+
+/* ---------- copies (نسخه‌ها) of a record inside one library ---------- */
+
+/* status colouring exactly like the catalog's own legend:
+   green = موجود با اجازه‌ی امانت، pink = فاقد اجازه‌ی امانت، blue = مفقود یا وجین‌شده */
+const GONE_COPY_CODES = new Set([2, 8, 19, 20, 21, 22, 23]);
+
+async function copiesOf(recordNumber, orgId) {
+  const path = 'LSearch/LSearch/GetSectionsLib/?recordNumber=' + encodeURIComponent(recordNumber) +
+               '&OrgId=' + encodeURIComponent(orgId);
+  const r = await postForm(path, '{}');
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' on GetSectionsLib');
+  const data = cleanJson(await r.text());
+  if (!Array.isArray(data)) return [];
+  return data.map(c => ({
+    section: c.SectionName || '',
+    barcode: c.Barcode || '',
+    regNo: c.ShomareSabt || '',
+    ctrlNo: c.ShomareKaterD || '',
+    volume: c.ShomareJeldNoskhe || '',
+    copyNo: c.ShomareNoskhe || '',
+    rade: [c.RadeAsliD, c.RadeFareiD].filter(Boolean).join('/'),
+    status: GONE_COPY_CODES.has(c.VaziatNoskhe)
+      ? { label: 'مفقود یا وجین‌شده', cls: 'st-gone' }
+      : (c.EjazeAmanat ? { label: 'موجود و امانت‌پذیر', cls: 'st-ok' } : { label: 'فاقد اجازه‌ی امانت', cls: 'st-ref' }),
+  }));
+}
+
+/* material-type icon (plain <img>; goes through the helper when available) */
+const materialIconUrl = (materialId) => materialId
+  ? url('Content/materialIcons/' + encodeURIComponent(materialId) + '.png')
+  : '';
+
+/* ---------- real cover images (separate image host of the catalog) ---------- */
+
+/* pattern used by the catalog itself: /CatalogImage/{floor(recNo/10000)}/{recNo}.jpg */
+function coverUrl(recordNumber) {
+  const n = parseInt(recordNumber, 10);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return 'https://image.samanpl.ir/CatalogImage/' + Math.trunc(n / 10000) + '/' + n + '.jpg';
+}
+
+/* ---------- full bibliographic details ---------- */
+
+async function detailsOf(recordNumber, matId, orgType) {
+  const path = 'Search/FSearch/GetBookDetailsN/?recordNumber=' + encodeURIComponent(recordNumber) +
+               '&matId=' + encodeURIComponent(matId ?? '') +
+               '&OrgIDType=' + encodeURIComponent(orgType ?? '');
+  const r = await postForm(path, '{}');
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' on GetBookDetailsN');
+  const data = cleanJson(await r.text());
+  return Array.isArray(data) && data.length ? data[0] : null;
+}

@@ -1,0 +1,600 @@
+/* ===== Ketabjoo — UI logic ===== */
+(() => {
+  'use strict';
+
+  /* ---------- defaults (user spec) ---------- */
+  const DEFAULTS = {
+    orgType: '10000',   // نهاد کتابخانه‌های عمومی کشور
+    ostan:   '10031',   // استان قم
+    city:    '11284',   // شهر قم
+    lib:     '10101010',// همه کتابخانه ها
+    lang:    '10101010',// همه زبان ها
+    mat:     '10101010',// همه ماده ها
+    order:   'onvan_a', // عنوان — صعودی
+    field:   'b200_a',  // عنوان
+    match:   'like',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    modeBadge: $('modeBadge'), hero: $('hero'), form: $('searchForm'),
+    query: $('queryInput'), btnSearch: $('btnSearch'),
+    btnAdvanced: $('btnAdvanced'), advancedPanel: $('advancedPanel'),
+    fOrgType: $('fOrgType'), fOstan: $('fOstan'), fCity: $('fCity'), fLib: $('fLib'),
+    fLang: $('fLang'), fMat: $('fMat'), fField: $('fField'), fMatch: $('fMatch'), fOrder: $('fOrder'),
+    resultsSection: $('resultsSection'), resultsInfo: $('resultsInfo'),
+    cards: $('cards'), emptyState: $('emptyState'), errorState: $('errorState'),
+    errorMsg: $('errorMsg'), btnRetry: $('btnRetry'), pager: $('pager'), pageSize: $('pageSize'),
+    brandBtn: $('brandBtn'), topbarSearch: $('topbarSearch'),
+    heroFormSlot: $('heroFormSlot'), heroAdvSlot: $('heroAdvSlot'),
+    drawer: $('drawer'),
+    drawerClose: $('drawerClose'), drawerContent: $('drawerContent'),
+  };
+
+  const state = {
+    page: 1, pageSize: 10, total: 0, lastQuery: '',
+    loading: false, searchSeq: 0, searchMode: false,
+    selectedRec: null,
+  };
+
+  /* per-record runtime cache: RecordNumber → { libs, copies: Map(orgId → rows) } */
+  const recCache = new Map();
+
+  /* ---------- utils ---------- */
+  const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+  const fa = (v) => String(v).replace(/\d/g, (d) => FA_DIGITS[d]);
+  const esc = (s) => String(s ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+  function fillSelect(sel, items, preferred) {
+    sel.innerHTML = '';
+    for (const it of items) {
+      const o = document.createElement('option');
+      o.value = it.id; o.textContent = it.name;
+      sel.appendChild(o);
+    }
+    const val = preferred && items.some(i => i.id === preferred) ? preferred : (items[0] && items[0].id);
+    if (val) sel.value = val;
+  }
+
+  function hashHue(str) {
+    let h = 0;
+    for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+    return h % 360;
+  }
+
+  /* subtle woven pattern used on generated covers (double quotes → %22, safe inside url('…')) */
+  const COVER_PATTERN = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">' +
+    '<path d="M0 32 Q16 18 32 32 T64 32" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="1.6"/>' +
+    '<path d="M0 0 Q16 -14 32 0 T64 0 M-16 64 Q0 50 16 64 T48 64" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="1.2"/>' +
+    '<circle cx="12" cy="10" r="1.7" fill="rgba(255,255,255,0.12)"/><circle cx="52" cy="54" r="1.7" fill="rgba(255,255,255,0.12)"/>' +
+    '</svg>');
+
+  /* built-in book glyph used when the material icon cannot load */
+  const FALLBACK_ICON = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+    '<path fill="#4b3fd0" d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 4h5v8l-2.5-1.5L6 12z"/>' +
+    '</svg>');
+
+  function coverStyle(title) {
+    const hue = hashHue(title);
+    const hue2 = (hue + 46) % 360;
+    return `background-image:url('${COVER_PATTERN}'),linear-gradient(140deg,hsl(${hue} 62% 46%),hsl(${hue2} 58% 30%))`;
+  }
+
+  /* ---------- advanced panel ---------- */
+  function setAdvanced(open) {
+    els.btnAdvanced.classList.toggle('open', open);
+    els.btnAdvanced.setAttribute('aria-expanded', String(open));
+    els.advancedPanel.hidden = false; // keep in flow; animate via max-height
+    els.advancedPanel.classList.toggle('open', open);
+  }
+  els.btnAdvanced.addEventListener('click', () => setAdvanced(!els.advancedPanel.classList.contains('open')));
+
+  /* ---------- home / search mode (search box travels to the header) ---------- */
+  function enterSearchMode() {
+    if (state.searchMode) return;
+    state.searchMode = true;
+    document.body.classList.add('search-mode');
+    els.topbarSearch.appendChild(els.form);
+    els.topbarSearch.appendChild(els.btnAdvanced);
+    els.topbarSearch.appendChild(els.advancedPanel);
+  }
+
+  function exitSearchMode() {
+    closeDrawer();
+    state.searchMode = false;
+    state.searchSeq++;            // cancel in-flight work
+    document.body.classList.remove('search-mode');
+    els.heroFormSlot.appendChild(els.form);
+    els.heroAdvSlot.appendChild(els.btnAdvanced);
+    els.hero.appendChild(els.advancedPanel);
+    els.resultsSection.classList.add('hidden');
+    els.cards.innerHTML = '';
+    recCache.clear();
+    state.selectedRec = null;
+    els.hero.classList.remove('compact');
+    els.resultsInfo.textContent = '…';
+    setAdvanced(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(() => els.query.focus(), 350);
+  }
+
+  els.brandBtn.addEventListener('click', exitSearchMode);
+
+  /* ---------- cascading selects ---------- */
+  async function loadOstans(preferred = DEFAULTS.ostan) {
+    fillSelect(els.fOstan, await listOstans(els.fOrgType.value), preferred);
+    await loadCities();
+  }
+  async function loadCities(preferred = DEFAULTS.city) {
+    fillSelect(els.fCity, await listCities(els.fOstan.value), preferred);
+    await loadLibs();
+  }
+  async function loadLibs(preferred = DEFAULTS.lib) {
+    fillSelect(els.fLib, await listLibs(els.fCity.value), preferred);
+  }
+  async function loadFields(preferred = DEFAULTS.field) {
+    fillSelect(els.fField, await listFields(els.fMat.value), preferred);
+  }
+
+  els.fOrgType.addEventListener('change', () => { loadOstans().catch(console.error); });
+  els.fOstan.addEventListener('change', () => { loadCities().catch(console.error); });
+  els.fCity.addEventListener('change', () => { loadLibs().catch(console.error); });
+  els.fMat.addEventListener('change', () => { loadFields().catch(console.error); });
+
+  /* ---------- filters snapshot ---------- */
+  function currentFilters(query) {
+    return {
+      orgType: els.fOrgType.value, ostan: els.fOstan.value, city: els.fCity.value,
+      lib: els.fLib.value, lang: els.fLang.value, mat: els.fMat.value,
+      order: els.fOrder.value, field: els.fField.value, match: els.fMatch.value,
+      query,
+    };
+  }
+
+  /* ---------- rendering ---------- */
+  function skeletonCards(n = 6) {
+    els.cards.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const c = document.createElement('article');
+      c.className = 'card skel';
+      c.style.animationDelay = (i * 60) + 'ms';
+      c.innerHTML = '<div class="cover">.</div><div class="card-body"><div class="l1"></div><div class="l2"></div><div class="l3"></div></div>';
+      els.cards.appendChild(c);
+    }
+  }
+
+  function cardHtml(row, i) {
+    const title = clean(row.Titles) || 'بدون عنوان';
+    const creator = clean(row.Creators).replace(/^اثر\s+/, '') || '—';
+    const pub = clean(row.publishercname) || '—';
+    const recNo = fa(row.RecordNumber ?? '—');
+    const letter = esc([...title][0] || '📖');
+    const icon = esc(materialIconUrl(row.MaterialID));
+    const delay = Math.min(i * 55, 500);
+    return `
+      <article class="card" data-rec="${esc(row.RecordNumber)}" style="animation-delay:${delay}ms" tabindex="0" role="button" aria-label="جزئیات ${esc(title)}">
+        <div class="cover" style="${coverStyle(title)}">
+          <span class="cover-letter">${letter}</span>
+          <img class="cover-img" alt="جلد کتاب" src="${esc(coverUrl(row.RecordNumber))}">
+          <img class="mat-icon" alt="" src="${icon}">
+        </div>
+        <div class="card-body">
+          <h3 class="card-title">${esc(title)}</h3>
+          <div class="card-meta"><b>پدیدآور:</b> ${esc(creator)}</div>
+          <div class="card-meta"><b>نشر:</b> ${esc(pub)}</div>
+          <div class="card-tags">
+            <span class="tag neutral">شماره‌ی سند: ${recNo}</span>
+            ${row.translators && clean(row.translators) ? `<span class="tag neutral">مترجم: ${esc(clean(row.translators))}</span>` : ''}
+          </div>
+          <div class="libs-cta">
+            <button type="button" class="libs-toggle" data-libs-toggle>
+              <span class="libs-toggle-label">در حال دریافت کتابخانه‌ها…</span>
+              <span class="spinner hidden" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function renderRows(rows) {
+    els.cards.innerHTML = rows.map(cardHtml).join('');
+    /* graceful fallbacks: broken real cover → generated cover, broken icon → built-in glyph.
+       once a real cover loads, the generated letter underneath is hidden */
+    for (const img of els.cards.querySelectorAll('img.cover-img')) {
+      const cover = img.closest('.cover');
+      img.addEventListener('load', () => cover && cover.classList.add('has-img'), { once: true });
+      img.addEventListener('error', () => img.remove(), { once: true });
+      if (img.complete && img.naturalWidth > 0 && cover) cover.classList.add('has-img');
+    }
+    for (const img of els.cards.querySelectorAll('img.mat-icon')) {
+      img.addEventListener('error', () => {
+        if (img.dataset.fallback) { img.style.display = 'none'; return; }
+        img.dataset.fallback = '1';
+        img.src = FALLBACK_ICON;
+      }, { once: true });
+    }
+    /* eagerly fetch library counts for the buttons */
+    for (const card of els.cards.querySelectorAll('.card[data-rec]')) {
+      const rec = card.dataset.rec;
+      if (!recCache.has(rec)) recCache.set(rec, { libs: null, copies: new Map() });
+      fetchLibCount(card, rec);
+    }
+  }
+
+  async function fetchLibCount(card, rec) {
+    const btnLabel = card.querySelector('.libs-toggle-label');
+    const cached = recCache.get(rec);
+    if (cached && cached.libs) { setLibCountLabel(card, cached.libs.length); return; }
+    try {
+      const libs = await librariesOf(rec, els.fOstan.value, els.fCity.value);
+      const st = recCache.get(rec);
+      if (st) st.libs = libs;
+      setLibCountLabel(card, libs.length);
+    } catch (_) {
+      if (btnLabel) btnLabel.textContent = 'فهرست کتابخانه‌ها';
+    }
+  }
+
+  function setLibCountLabel(card, n) {
+    const btnLabel = card.querySelector('.libs-toggle-label');
+    if (!btnLabel || !card.isConnected) return;
+    btnLabel.textContent = n > 0
+      ? `موجود در ${fa(n)} کتابخانه`
+      : 'در کتابخانه‌ها موجود نیست';
+    card.classList.toggle('zero-libs', n === 0);
+  }
+
+  /* ---------- details drawer (slides from the left) ---------- */
+  function detailRowsHtml(d) {
+    const put = (label, value) => {
+      const v = clean(value);
+      return v ? `<div class="d-row"><span class="d-label">${label}</span><span class="d-value">${esc(v)}</span></div>` : '';
+    };
+    return [
+      put('پدیدآور', d.Creators || d.Creator),
+      put('مترجم', d.Translator),
+      put('سردبیر', d.sardabir),
+      put('مشخصات نشر', [clean(d.MahalNashr), clean(d.Nasher), clean(d.saleNashr)].filter(Boolean).join(': ')),
+      put('مشخصات ظاهری', d.TedadSafhe),
+      put('موضوع', d.mozoe),
+      put('رده‌بندی کنگره', d.RadeAsliD),
+      put('شابک', d.shabak),
+      put('زبان', d.langName),
+      put('نوع ماده', d.matName),
+      put('عنوان اصلی لاتین', d.TitleE),
+      put('یادداشت', d.Yaddasht),
+      put('چکیده', d.Chekide),
+      put('مواد همراه', d.MavadHamrah),
+      put('روی جلد', d.onvanRoyeJeld),
+    ].join('');
+  }
+
+  function drawerHtml(row, d) {
+    const title = clean(row.Titles) || 'بدون عنوان';
+    const creator = clean(row.Creators).replace(/^اثر\s+/, '') || '';
+    const recNo = fa(row.RecordNumber ?? '—');
+    const matName = clean(d && d.matName) || 'کتاب';
+    const coverReal = esc(coverUrl(row.RecordNumber));
+    return `
+      <div class="drawer-head">
+        <div class="cover cover-lg" style="${coverStyle(title)}">
+          <span class="cover-letter">${esc([...title][0] || '📖')}</span>
+          <img class="cover-img" alt="جلد کتاب" src="${coverReal}">
+        </div>
+        <div class="drawer-head-text">
+          <h3 class="drawer-title">${esc(title)}</h3>
+          ${creator ? `<div class="drawer-creator">${esc(creator)}</div>` : ''}
+          <div class="card-tags">
+            <span class="tag">${esc(matName)}</span>
+            <span class="tag neutral">شماره‌ی سند: ${recNo}</span>
+          </div>
+        </div>
+      </div>
+      <div class="d-rows" data-details>
+        ${d ? detailRowsHtml(d) : '<div class="copies-loading"><span class="spinner"></span> در حال دریافت جزئیات…</div>'}
+      </div>
+      <div class="drawer-libs" data-libs>
+        <div class="drawer-libs-title">موجودیت در کتابخانه‌ها</div>
+        <div class="libs-body-inline" data-drawer-libs>
+          <div class="copies-loading"><span class="spinner"></span> در حال دریافت کتابخانه‌ها…</div>
+        </div>
+      </div>`;
+  }
+
+  function renderDrawerLibs(container, libs) {
+    const box = container.querySelector('[data-drawer-libs]');
+    if (!box) return;
+    if (!libs.length) {
+      box.innerHTML = '<div class="libs-none">در کتابخانه‌های انتخاب‌شده موجود نیست.</div>';
+      return;
+    }
+    const chips = libs.map(l =>
+      `<button type="button" class="lib-chip" data-org="${esc(l.orgId)}" title="نمایش نسخه‌ها">📚 ${esc(l.name)}</button>`
+    ).join('');
+    box.innerHTML = `
+      <div class="libs-list">${chips}</div>
+      <div class="libs-hint">برای دیدن نسخه‌ها، روی نام کتابخانه کلیک کنید.</div>
+      <div class="copies" data-copies></div>`;
+  }
+
+  function renderCopies(container, orgId, copies) {
+    const box = container.querySelector('[data-copies]');
+    if (!box) return;
+    if (!copies.length) {
+      box.innerHTML = '<div class="copies-empty">نسخه‌ای برای این کتابخانه ثبت نشده است.</div>';
+      return;
+    }
+    /* colour legend like the catalog itself: green=present & borrowable, pink=no borrow permission, blue=missing */
+    const legend = `
+      <div class="copies-legend">
+        <span class="lg-item"><i class="lg-dot d-ok"></i> موجود با اجازه‌ی امانت</span>
+        <span class="lg-item"><i class="lg-dot d-ref"></i> فاقد اجازه‌ی امانت</span>
+        <span class="lg-item"><i class="lg-dot d-gone"></i> مفقود یا وجین‌شده</span>
+      </div>`;
+    const cards = copies.map((c, i) => `
+      <div class="copy-card c-${c.status.cls.slice(3)}" style="animation-delay:${Math.min(i * 40, 320)}ms">
+        <span class="copy-status ${c.status.cls}">${esc(c.status.label)}</span>
+        <div class="copy-line"><b>بخش:</b> ${esc(c.section) || '—'}</div>
+        <div class="copy-line"><b>شماره‌ی کنترل:</b> ${esc(c.ctrlNo) || '—'}</div>
+        ${c.rade ? `<div class="copy-line"><b>رده:</b> <span dir="ltr">${esc(c.rade)}</span></div>` : ''}
+        ${c.volume ? `<div class="copy-line"><b>جلد:</b> ${esc(c.volume)}</div>` : ''}
+        <div class="copy-line"><b>شماره‌ی ثبت:</b> ${esc(c.regNo) || '—'}</div>
+        <div class="copy-line"><b>بارکد:</b> <span dir="ltr">${esc(c.barcode) || '—'}</span></div>
+      </div>`).join('');
+    box.innerHTML = `
+      <div class="copies-title">نسخه‌های این کتاب در این کتابخانه (${fa(copies.length)} نسخه)</div>
+      ${legend}
+      <div class="copies-grid">${cards}</div>`;
+  }
+
+  async function openDrawer(card) {
+    const rec = card.dataset.rec;
+    const row = currentRows.find(r => String(r.RecordNumber) === String(rec));
+    if (!row) return;
+
+    /* selection ring moves to the clicked card */
+    for (const c of els.cards.querySelectorAll('.card.selected')) c.classList.remove('selected');
+    card.classList.add('selected');
+
+    const wasOpen = els.drawer.classList.contains('open');
+    state.selectedRec = rec;
+
+    /* keep the sticky header visible: the drawer starts right below it */
+    document.documentElement.style.setProperty(
+      '--header-h', ((document.querySelector('.topbar') || {}).offsetHeight || 0) + 'px');
+
+    if (wasOpen) {
+      /* Google-Images style: content of the open panel swaps with a small fade */
+      els.drawerContent.classList.add('swap-out');
+      await new Promise(r => setTimeout(r, 170));
+      if (state.selectedRec !== rec) return; // another card was clicked meanwhile
+    } else {
+      els.drawer.classList.add('open');
+      els.drawer.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('drawer-open');   /* results step aside with animation */
+    }
+
+    els.drawerContent.innerHTML = drawerHtml(row, null);
+    els.drawerContent.classList.remove('swap-out');
+    els.drawerContent.scrollTop = 0;
+
+    /* real cover: hide the generated letter when it loads; drop img when it fails */
+    const cimg = els.drawerContent.querySelector('img.cover-img');
+    if (cimg) {
+      const cover = cimg.closest('.cover');
+      cimg.addEventListener('load', () => cover && cover.classList.add('has-img'), { once: true });
+      cimg.addEventListener('error', () => cimg.remove(), { once: true });
+      if (cimg.complete && cimg.naturalWidth > 0 && cover) cover.classList.add('has-img');
+    }
+
+    /* details */
+    let d = null;
+    try { d = await detailsOf(rec, row.MaterialID, els.fOrgType.value); } catch (_) { d = null; }
+    if (state.selectedRec !== rec) return; // drawer switched meanwhile
+    const rowsBox = els.drawerContent.querySelector('[data-details]');
+    if (rowsBox) rowsBox.innerHTML = d ? detailRowsHtml(d) :
+      '<div class="libs-none">جزئیات بیشتری برای این کتاب ثبت نشده است.</div>';
+
+    /* libraries (cached from the eager count fetch) */
+    const st = recCache.get(rec) || { libs: null, copies: new Map() };
+    if (!st.copies) st.copies = new Map();
+    recCache.set(rec, st);
+    if (!st.libs) {
+      try { st.libs = await librariesOf(rec, els.fOstan.value, els.fCity.value); }
+      catch (_) { st.libs = []; }
+    }
+    if (state.selectedRec === rec) {
+      renderDrawerLibs(els.drawerContent, st.libs);
+      setLibCountLabel(card, st.libs.length);
+    }
+  }
+
+  function closeDrawer() {
+    if (!els.drawer.classList.contains('open')) return;
+    els.drawer.classList.remove('open');
+    els.drawer.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('drawer-open');
+    for (const c of els.cards.querySelectorAll('.card.selected')) c.classList.remove('selected');
+    state.selectedRec = null;
+  }
+
+  els.cards.addEventListener('click', (e) => {
+    const card = e.target.closest('.card[data-rec]');
+    if (card) { openDrawer(card); return; }
+  });
+  els.cards.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest('.card[data-rec]');
+    if (card) { e.preventDefault(); openDrawer(card); }
+  });
+
+  els.drawerContent.addEventListener('click', async (e) => {
+    const chip = e.target.closest('.lib-chip[data-org]');
+    if (!chip || !state.selectedRec) return;
+    const rec = state.selectedRec;
+    const st = recCache.get(rec);
+    if (!st) return;
+
+    if (chip.classList.contains('active')) {   /* close copies panel */
+      chip.classList.remove('active');
+      const box = els.drawerContent.querySelector('[data-copies]');
+      if (box) box.innerHTML = '';
+      return;
+    }
+    for (const c of els.drawerContent.querySelectorAll('.lib-chip.active')) c.classList.remove('active');
+    chip.classList.add('active');
+    const box = els.drawerContent.querySelector('[data-copies]');
+    if (!box) return;
+    box.innerHTML = '<div class="copies-loading"><span class="spinner"></span> در حال دریافت نسخه‌ها…</div>';
+    try {
+      let copies = st.copies.get(chip.dataset.org);
+      if (!copies) { copies = await copiesOf(rec, chip.dataset.org); st.copies.set(chip.dataset.org, copies); }
+      if (state.selectedRec === rec) renderCopies(els.drawerContent, chip.dataset.org, copies);
+    } catch (e) {
+      console.error('[ketabjoo] copies failed:', e);
+      box.innerHTML = '<div class="copies-empty">دریافت نسخه‌ها ناموفق بود؛ دوباره روی کتابخانه کلیک کنید. <span dir="ltr" style="opacity:.6">(' + esc(e && e.message || '') + ')</span></div>';
+    }
+  });
+
+  els.drawerClose.addEventListener('click', closeDrawer);
+  /* scrolling inside the drawer must never scroll the main page (even at its top/bottom edge) */
+  els.drawer.addEventListener('wheel', (e) => {
+    const c = els.drawerContent;
+    const noOverflow = c.scrollHeight <= c.clientHeight + 1;
+    const atTop = c.scrollTop <= 0 && e.deltaY < 0;
+    const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 1 && e.deltaY > 0;
+    if (noOverflow || atTop || atBottom) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+  /* ---------- pager ---------- */
+  function renderPager() {
+    const pages = Math.max(1, Math.ceil(state.total / state.pageSize));
+    const cur = state.page;
+    const btn = (label, page, opts = {}) =>
+      `<button type="button" data-page="${page}" ${opts.disabled ? 'disabled' : ''} class="${opts.active ? 'active' : ''}">${label}</button>`;
+    const dots = '<span class="dots">…</span>';
+
+    let nums = [];
+    const win = 2;
+    for (let p = Math.max(1, cur - win); p <= Math.min(pages, cur + win); p++) {
+      nums.push(btn(fa(p), p, { active: p === cur }));
+    }
+    if (cur - win > 1) nums.unshift(dots);
+    if (cur - win > 2) nums.unshift(btn(fa(1), 1));
+    if (cur + win < pages) nums.push(dots);
+    if (cur + win < pages - 1) nums.push(btn(fa(pages), pages));
+
+    els.pager.innerHTML =
+      btn('اول', 1, { disabled: cur === 1 }) +
+      btn('قبلی', cur - 1, { disabled: cur === 1 }) +
+      nums.join('') +
+      btn('بعدی', cur + 1, { disabled: cur === pages }) +
+      btn('آخر', pages, { disabled: cur === pages });
+    els.pager.classList.toggle('hidden', pages <= 1);
+  }
+
+  els.pager.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-page]');
+    if (!b || b.disabled) return;
+    runSearch(parseInt(b.dataset.page, 10));
+  });
+
+  /* ---------- states ---------- */
+  function showState(which) {
+    els.resultsSection.classList.remove('hidden');
+    els.emptyState.classList.toggle('hidden', which !== 'empty');
+    els.errorState.classList.toggle('hidden', which !== 'error');
+    els.pager.classList.toggle('hidden', which !== 'results');
+    if (which === 'empty' || which === 'error') els.cards.innerHTML = '';
+  }
+
+  function setLoading(on) {
+    state.loading = on;
+    els.btnSearch.disabled = on;
+    els.btnSearch.querySelector('span').textContent = on ? 'در حال جستجو…' : 'جستجو';
+  }
+
+  /* ---------- search flow ---------- */
+  let currentRows = [];
+
+  async function runSearch(page = 1) {
+    const query = clean(els.query.value);
+    if (!query) { els.query.focus(); return; }
+    const seq = ++state.searchSeq;
+    state.page = page;
+    state.pageSize = parseInt(els.pageSize.value, 10);
+    state.lastQuery = query;
+
+    enterSearchMode();        /* the search box moves into the sticky header */
+    closeDrawer();
+    setLoading(true);
+    els.resultsSection.classList.remove('hidden');
+    els.emptyState.classList.add('hidden');
+    els.errorState.classList.add('hidden');
+    els.pager.classList.add('hidden');
+    skeletonCards(6);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    try {
+      const { total, rows } = await search({
+        filters: currentFilters(query), page, pageSize: state.pageSize,
+      });
+      if (seq !== state.searchSeq) return;
+
+      currentRows = rows;
+      state.total = total;
+      if (!rows.length) { currentRows = []; showState('empty'); return; }
+
+      els.resultsInfo.innerHTML = `${fa(total)} نتیجه برای <mark>«${esc(query)}»</mark>`;
+      renderRows(rows);
+      renderPager();
+    } catch (err) {
+      if (seq !== state.searchSeq) return;
+      currentRows = [];
+      els.errorMsg.textContent = 'جزئیات فنی: ' + (err && err.message ? err.message : 'نامشخص');
+      showState('error');
+    } finally {
+      if (seq === state.searchSeq) setLoading(false);
+    }
+  }
+
+  /* the form must never navigate: capture-phase belt before the regular handler */
+  els.form.addEventListener('submit', (e) => e.preventDefault(), true);
+  els.form.addEventListener('submit', (e) => { runSearch(1); });
+  els.btnRetry.addEventListener('click', () => runSearch(state.page));
+  els.pageSize.addEventListener('change', () => runSearch(1));
+
+  /* ---------- init ---------- */
+  (async function init() {
+    const mode = await initApi();
+    els.modeBadge.textContent = mode === 'helper'
+      ? 'اجرای محلی فعال'
+      : 'اتصال مستقیم به سامانه';
+
+    // fast defaults first, then live metadata
+    fillSelect(els.fOstan, [{ id: DEFAULTS.ostan, name: 'استان قم' }], DEFAULTS.ostan);
+    fillSelect(els.fCity, [{ id: DEFAULTS.city, name: 'قم' }], DEFAULTS.city);
+    fillSelect(els.fLib, [{ id: DEFAULTS.lib, name: 'همه کتابخانه ها' }], DEFAULTS.lib);
+    fillSelect(els.fLang, [{ id: DEFAULTS.lang, name: 'همه زبان ها' }], DEFAULTS.lang);
+    fillSelect(els.fMat, [{ id: DEFAULTS.mat, name: 'همه ماده ها' }], DEFAULTS.mat);
+    fillSelect(els.fField, [{ id: DEFAULTS.field, name: 'عنوان' }], DEFAULTS.field);
+
+    try {
+      fillSelect(els.fOrgType, await listLibTypes(), DEFAULTS.orgType);
+      await loadOstans();
+    } catch (err) { console.warn('meta load failed', err); }
+    try {
+      fillSelect(els.fLang, await listLanguages(), DEFAULTS.lang);
+      fillSelect(els.fMat, await listMaterials(), DEFAULTS.mat);
+      await loadFields();
+    } catch (err) { console.warn('meta load failed', err); }
+
+    els.query.focus();
+  })();
+})();

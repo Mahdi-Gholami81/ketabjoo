@@ -1,0 +1,24 @@
+# analysis data (session cookies + scraped payloads) — never publish
+_recon/
+
+# local helper runtime artifacts
+node_modules/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# android build outputs & local config (android/.gitignore covers the rest)
+android/app/build/
+android/build/
+android/local.properties
+android/.gradle/
+
+# tokens / secrets — NEVER commit
+*.token
+gh-token*
+.env
+
+# zcode workspace files
+.zcode/
