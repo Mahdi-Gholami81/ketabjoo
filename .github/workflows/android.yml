@@ -19,8 +19,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # Android SDK از قبل روی رانر نصب و لایسنس‌هایش پذیرفته شده است
 
       - name: Build debug APK
         working-directory: android
