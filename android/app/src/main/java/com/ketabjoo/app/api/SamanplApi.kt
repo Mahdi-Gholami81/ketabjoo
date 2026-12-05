@@ -134,6 +134,90 @@ object SamanplApi {
         return b.build()
     }
 
+    // ---------- تجزیه‌ی پاسخ‌ها (خالص و بدون شبکه؛ در تست واحد پوشش داده می‌شود) ----------
+
+    private val MULTI_SPACE = Regex("\\s+")
+
+    /** JSONObject.optString برای مقدار null متن «null» برمی‌گرداند؛ این تابع JSON null را خالی می‌گیرد */
+    private fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
+
+    /**
+     * ردیف‌های شبکه‌ی نتایج. وقتی چیزی پیدا نمی‌شود، سامانه به‌جای آرایه‌ی خالی
+     * یک ردیف نشانه با onvanAsli=NoData برمی‌گرداند.
+     */
+    internal fun gridRows(data: JSONArray): List<BookRow> {
+        if (data.length() == 1 && data.getJSONObject(0).optString("onvanAsli") == "NoData") return emptyList()
+        val rows = ArrayList<BookRow>(data.length())
+        for (i in 0 until data.length()) {
+            val o = data.getJSONObject(i)
+            rows.add(
+                BookRow(
+                    recordNumber = o.optLong("RecordNumber", 0),
+                    materialId = o.optInt("MaterialID", 0),
+                    title = o.text("Titles").trim(),
+                    creators = o.text("Creators").trim().removePrefix("اثر ").trim(),
+                    publisher = o.text("publishercname").trim(),
+                    translators = o.text("translators").trim()
+                )
+            )
+        }
+        return rows
+    }
+
+    /** رنگ وضعیت دقیقاً مثل راهنمای خود سامانه: ok = سبز (قابل امانت)، ref = صورتی، gone = آبی (مفقود یا وجین‌شده) */
+    private val GONE_COPY_CODES = setOf(2, 8, 19, 20, 21, 22, 23)
+
+    internal fun copyOf(o: JSONObject): CopyInfo {
+        val (label, kind) = when {
+            o.optInt("VaziatNoskhe", -1) in GONE_COPY_CODES -> "مفقود یا وجین‌شده" to "gone"
+            o.optBoolean("EjazeAmanat", false) -> "موجود و امانت‌پذیر" to "ok"
+            else -> "فاقد اجازه‌ی امانت" to "ref"
+        }
+        val rade = listOfNotNull(
+            o.text("RadeAsliD").trim().ifEmpty { null },
+            o.text("RadeFareiD").trim().ifEmpty { null }
+        ).joinToString("/")
+        return CopyInfo(
+            section = o.text("SectionName"),
+            barcode = o.text("Barcode"),
+            regNo = o.text("ShomareSabt"),
+            ctrlNo = o.text("ShomareKaterD"),
+            volume = o.text("ShomareJeldNoskhe"),
+            copyNo = o.text("ShomareNoskhe"),
+            rade = rade,
+            statusLabel = label,
+            statusKind = kind
+        )
+    }
+
+    internal fun detailsRows(o: JSONObject): List<Pair<String, String>> {
+        fun clean(s: String) = s.trim().replace(MULTI_SPACE, " ")
+        val rows = mutableListOf<Pair<String, String>>()
+        fun put(label: String, v: String) {
+            val t = clean(v)
+            if (t.isNotEmpty()) rows.add(label to t)
+        }
+        put("پدیدآور", clean(o.text("Creators")).ifEmpty { o.text("Creator") })
+        put("مترجم", o.text("Translator"))
+        put("سردبیر", o.text("sardabir"))
+        put(
+            "مشخصات نشر",
+            listOf(clean(o.text("MahalNashr")), clean(o.text("Nasher")), clean(o.text("saleNashr")))
+                .filter { it.isNotEmpty() }.joinToString(": ")
+        )
+        put("مشخصات ظاهری", o.text("TedadSafhe"))
+        put("موضوع", o.text("mozoe"))
+        put("رده‌بندی کنگره", o.text("RadeAsliD"))
+        put("شابک", o.text("shabak"))
+        put("زبان", o.text("langName"))
+        put("نوع ماده", o.text("matName"))
+        put("عنوان اصلی لاتین", o.text("TitleE"))
+        put("یادداشت", o.text("Yaddasht"))
+        put("چکیده", o.text("Chekide"))
+        put("مواد همراه", o.text("MavadHamrah"))
+        return rows
+    }
+
     // ---------- عملیات اصلی ----------
 
     fun search(f: Filters, page: Int, pageSize: Int): SearchResult {
@@ -142,21 +226,7 @@ object SamanplApi {
         fun fetch(): SearchResult {
             val obj = postJson("$BASE/ProfessionalSearch/ProSearchGrid", gridBody(start, pageSize))
                 ?: return SearchResult(0, emptyList())
-            val data = obj.optJSONArray("data") ?: JSONArray()
-            val rows = ArrayList<BookRow>(data.length())
-            for (i in 0 until data.length()) {
-                val o = data.getJSONObject(i)
-                rows.add(
-                    BookRow(
-                        recordNumber = o.optLong("RecordNumber", 0),
-                        materialId = o.optInt("MaterialID", 0),
-                        title = o.optString("Titles", "").trim(),
-                        creators = o.optString("Creators", "").trim().removePrefix("اثر ").trim(),
-                        publisher = o.optString("publishercname", "").trim(),
-                        translators = o.optString("translators", "").trim()
-                    )
-                )
-            }
+            val rows = gridRows(obj.optJSONArray("data") ?: JSONArray())
             return SearchResult(obj.optInt("recordsFiltered", rows.size), rows)
         }
         var result = fetch()
@@ -184,33 +254,8 @@ object SamanplApi {
     fun copiesOf(recordNumber: Long, orgId: String): List<CopyInfo> {
         val url = "$BASE/LSearch/LSearch/GetSectionsLib/?recordNumber=$recordNumber&OrgId=$orgId"
         val arr = postArray(url, emptyBody)
-        val gone = setOf(2, 8, 19, 20, 21, 22, 23)
         val out = ArrayList<CopyInfo>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val (label, kind) = when {
-                o.optInt("VaziatNoskhe", -1) in gone -> "مفقود یا وجین‌شده" to "gone"
-                o.optBoolean("EjazeAmanat", false) -> "موجود و امانت‌پذیر" to "ok"
-                else -> "فاقد اجازه‌ی امانت" to "ref"
-            }
-            val rade = listOfNotNull(
-                o.optString("RadeAsliD", "").trim().ifEmpty { null },
-                o.optString("RadeFareiD", "").trim().ifEmpty { null }
-            ).joinToString("/")
-            out.add(
-                CopyInfo(
-                    section = o.optString("SectionName", ""),
-                    barcode = o.optString("Barcode", ""),
-                    regNo = o.optString("ShomareSabt", ""),
-                    ctrlNo = o.optString("ShomareKaterD", ""),
-                    volume = o.optString("ShomareJeldNoskhe", ""),
-                    copyNo = o.optString("ShomareNoskhe", ""),
-                    rade = rade,
-                    statusLabel = label,
-                    statusKind = kind
-                )
-            )
-        }
+        for (i in 0 until arr.length()) out.add(copyOf(arr.getJSONObject(i)))
         return out
     }
 
@@ -218,33 +263,7 @@ object SamanplApi {
         val url = "$BASE/Search/FSearch/GetBookDetailsN/?recordNumber=$recordNumber" +
                 "&matId=$matId&OrgIDType=$orgType"
         val arr = postArray(url, emptyBody)
-        if (arr.length() == 0) return emptyList()
-        val o = arr.getJSONObject(0)
-        fun clean(s: String?) = (s ?: "").trim().replace(Regex("\\s+"), " ")
-        val rows = mutableListOf<Pair<String, String>>()
-        fun put(label: String, v: String?) {
-            val t = clean(v)
-            if (t.isNotEmpty()) rows.add(label to t)
-        }
-        put("پدیدآور", clean(o.optString("Creators", "")).ifEmpty { o.optString("Creator", "") })
-        put("مترجم", o.optString("Translator", null))
-        put("سردبیر", o.optString("sardabir", null))
-        put(
-            "مشخصات نشر",
-            listOf(clean(o.optString("MahalNashr", "")), clean(o.optString("Nasher", "")), clean(o.optString("saleNashr", "")))
-                .filter { it.isNotEmpty() }.joinToString(": ")
-        )
-        put("مشخصات ظاهری", o.optString("TedadSafhe", null))
-        put("موضوع", o.optString("mozoe", null))
-        put("رده‌بندی کنگره", o.optString("RadeAsliD", null))
-        put("شابک", o.optString("shabak", null))
-        put("زبان", o.optString("langName", null))
-        put("نوع ماده", o.optString("matName", null))
-        put("عنوان اصلی لاتین", o.optString("TitleE", null))
-        put("یادداشت", o.optString("Yaddasht", null))
-        put("چکیده", o.optString("Chekide", null))
-        put("مواد همراه", o.optString("MavadHamrah", null))
-        return rows
+        return if (arr.length() == 0) emptyList() else detailsRows(arr.getJSONObject(0))
     }
 
     // ---------- لیست‌های کشویی ----------
