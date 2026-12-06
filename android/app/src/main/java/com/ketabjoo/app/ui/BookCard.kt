@@ -9,12 +9,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -23,18 +29,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ketabjoo.app.model.BookRow
 
-/** کارت یک کتاب در فهرست نتایج */
+/** کارت یک کتاب در فهرست نتایج و ذخیره‌شده‌ها */
 @Composable
 fun BookCard(state: AppState, row: BookRow, modifier: Modifier = Modifier) {
     // شمار کتابخانه‌ها فقط برای کارت‌هایی پرسیده می‌شود که روی صفحه‌اند (LazyColumn فقط همان‌ها را می‌سازد)
     LaunchedEffect(row.recordNumber) { state.ensureLibCount(row) }
+    val saved = state.isSaved(row)
 
     Card(
         onClick = { state.openDetails(row) },
         shape = RoundedCornerShape(16.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(Modifier.padding(12.dp)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             CoverBox(
                 title = row.title,
                 recordNumber = row.recordNumber,
@@ -70,6 +77,14 @@ fun BookCard(state: AppState, row: BookRow, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(6.dp))
                 LibCountChip(count = state.libCounts[row.recordNumber], onRetry = { state.retryLibCount(row) })
+            }
+            // نشانِ کتاب؛ کلیکش به کارت (باز کردن جزئیات) نمی‌رسد
+            IconToggleButton(checked = saved, onCheckedChange = { state.toggleBookmark(row) }) {
+                Icon(
+                    imageVector = if (saved) Icons.Filled.Bookmark else Icons.Outlined.Bookmark,
+                    contentDescription = if (saved) "برداشتن نشان" else "ذخیره‌ی کتاب",
+                    tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

@@ -15,9 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,6 +39,14 @@ import androidx.compose.ui.unit.sp
 fun HomeScreen(state: AppState) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxWidth()) {
+        // ورود به کتاب‌های نشان‌شده
+        SavedBooksButton(
+            count = state.bookmarks.size,
+            onClick = { state.openSaved() },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -129,6 +141,23 @@ fun HomeScreen(state: AppState) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** آیکون نشان با شمار کتاب‌های ذخیره‌شده */
+@Composable
+private fun SavedBooksButton(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    BadgedBox(
+        badge = { if (count > 0) Badge { Text(faNum(count)) } },
+        modifier = modifier
+    ) {
+        IconButton(onClick = onClick) {
+            Icon(
+                Icons.Filled.Bookmarks,
+                contentDescription = if (count > 0) "ذخیره‌شده‌ها، ${faNum(count)} کتاب" else "ذخیره‌شده‌ها",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -17,6 +17,7 @@ import com.ketabjoo.app.ui.FiltersSheet
 import com.ketabjoo.app.ui.HomeScreen
 import com.ketabjoo.app.ui.KetabjooTheme
 import com.ketabjoo.app.ui.ResultsScreen
+import com.ketabjoo.app.ui.SavedScreen
 import com.ketabjoo.app.ui.Screen
 
 class MainActivity : ComponentActivity() {
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
                         when (state.screen) {
                             Screen.Home -> HomeScreen(state)
                             Screen.Results -> ResultsScreen(state)
+                            Screen.Saved -> SavedScreen(state)
                         }
                         SnackbarHost(state.snackbar, Modifier.align(Alignment.BottomCenter))
                     }

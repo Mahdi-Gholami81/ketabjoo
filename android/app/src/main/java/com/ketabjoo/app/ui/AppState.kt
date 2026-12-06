@@ -1,8 +1,10 @@
 package com.ketabjoo.app.ui
 
 import android.app.Application
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +14,9 @@ import androidx.lifecycle.viewModelScope
 import com.ketabjoo.app.BuildConfig
 import com.ketabjoo.app.api.GithubUpdater
 import com.ketabjoo.app.api.SamanplApi
+import com.ketabjoo.app.data.LocalStore
+import com.ketabjoo.app.data.toggleBookmark as toggleInList
+import com.ketabjoo.app.model.Bookmark
 import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.DropdownItem
 import com.ketabjoo.app.model.Filters
@@ -27,7 +32,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 /** صفحه‌های اصلی اپ */
-enum class Screen { Home, Results }
+enum class Screen { Home, Results, Saved }
 
 /** شمار کتابخانه‌های دارای یک کتاب روی کارتش؛ [scope] یعنی این شمار برای کدام استان/شهر گرفته شده */
 data class LibCount(
@@ -49,6 +54,8 @@ private const val INVALID_RESPONSE = "پاسخ نامعتبر از سامانه"
  */
 class AppState(app: Application) : AndroidViewModel(app) {
 
+    private val store = LocalStore.of(app)
+
     var screen by mutableStateOf(Screen.Home)
     var query by mutableStateOf("")
 
@@ -69,6 +76,13 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var updateInfo by mutableStateOf<GithubUpdater.UpdateInfo?>(null)
     val snackbar = SnackbarHostState()
 
+    /** کتاب‌های نشان‌شده، جدیدترین اول */
+    var bookmarks by mutableStateOf<List<Bookmark>>(emptyList())
+        private set
+
+    /** شماره‌های سند کتاب‌های نشان‌شده — برای پرسش سریعِ «این کتاب ذخیره شده؟» */
+    val savedIds: Set<Long> by derivedStateOf { bookmarks.map { it.book.recordNumber }.toSet() }
+
     private var searchJob: Job? = null
     private var cascadeJob: Job? = null
 
@@ -82,8 +96,16 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var fields by mutableStateOf(listOf(DropdownItem("b200_a", "عنوان")))
 
     init {
+        loadBookmarks()
         loadMeta()
         checkUpdate()
+    }
+
+    private fun loadBookmarks() {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { store.loadBookmarks() }
+            bookmarks = saved
+        }
     }
 
     /** لیست خالی را مثل «دریافت نشد» می‌گیرد تا پیش‌فرض‌های سریع سر جایشان بمانند */
@@ -215,13 +237,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
                     total = 0
                 } else {                // عوض کردن صفحه: نتیجه‌ی فعلی می‌ماند و فقط خبر می‌دهیم
                     val failedPage = page
-                    viewModelScope.launch {
-                        val retry = snackbar.showSnackbar(
-                            message = "صفحه‌ی ${faNum(failedPage)} بارگذاری نشد",
-                            actionLabel = "تلاش دوباره",
-                        ) == SnackbarResult.ActionPerformed
-                        if (retry) runSearch(failedPage)
-                    }
+                    notifyUser("صفحه‌ی ${faNum(failedPage)} بارگذاری نشد", "تلاش دوباره") { runSearch(failedPage) }
                 }
             } finally {
                 // اگر همین جستجو لغو شده باشد، جستجوی جدیدی که جای آن را گرفته هنوز در حال کار است
@@ -264,6 +280,49 @@ class AppState(app: Application) : AndroidViewModel(app) {
     fun retryLibCount(row: BookRow) {
         libCounts.remove(row.recordNumber)
         ensureLibCount(row)
+    }
+
+    // ---------- کتاب‌های نشان‌شده ----------
+
+    fun isSaved(row: BookRow): Boolean = row.recordNumber in savedIds
+
+    fun toggleBookmark(row: BookRow) {
+        val removed = bookmarks.firstOrNull { it.book.recordNumber == row.recordNumber }
+        bookmarks = toggleInList(bookmarks, row, System.currentTimeMillis())
+        store.saveBookmarks(bookmarks)
+        // وقتی شیت باز است اسنک‌بار زیرش پنهان می‌شود؛ همان‌جا خودِ دکمه‌ی ذخیره بازخورد می‌دهد
+        if (selected != null) return
+        if (removed != null) {
+            notifyUser("«${row.title}» از ذخیره‌شده‌ها برداشته شد", "واگردانی") { restore(removed) }
+        } else {
+            notifyUser("«${row.title}» ذخیره شد")
+        }
+    }
+
+    /** برمی‌گرداندن یک نشانِ تازه‌برداشته‌شده با همان جای قبلی‌اش در فهرست */
+    private fun restore(bookmark: Bookmark) {
+        if (bookmark.book.recordNumber in savedIds) return
+        bookmarks = (bookmarks + bookmark).sortedByDescending { it.savedAt }
+        store.saveBookmarks(bookmarks)
+    }
+
+    /** پیام کوتاه پایین صفحه؛ پیام قبلی را جایگزین می‌کند تا صف نشود */
+    private fun notifyUser(message: String, actionLabel: String? = null, action: (() -> Unit)? = null) {
+        snackbar.currentSnackbarData?.dismiss()
+        viewModelScope.launch {
+            val result = snackbar.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) action?.invoke()
+        }
+    }
+
+    fun openSaved() {
+        searchJob?.cancel()
+        selected = null
+        screen = Screen.Saved
     }
 
     fun goHome() {
