@@ -6,7 +6,7 @@
 <title>کتاب‌جو — جستجوی کتاب در کتابخانه‌های قم</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%235b4fd8'/%3E%3Cpath d='M28 22h30a14 14 0 0 1 14 14v42H42a14 14 0 0 0-14 14z' fill='white' opacity='.92'/%3E%3Cpath d='M28 92a14 14 0 0 1 14-14h30v6H44a10 10 0 0 0-10 10z' fill='%2331c8b0'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
-<link rel="stylesheet" href="assets/css/style.css?v=22">
+<link rel="stylesheet" href="assets/css/style.css?v=23">
 </head>
 <body>
 
@@ -165,12 +165,22 @@
   <button type="button" class="drawer-close" id="drawerClose" title="بستن">
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
   </button>
-  <div class="drawer-content" id="drawerContent"></div>
+  <!-- level 1: the book — level 2: one library's holdings, slides over the book -->
+  <div class="drawer-content" id="drawerContent">
+    <section class="pane pane-book" id="paneBook"></section>
+    <section class="pane pane-lib" id="paneLib" aria-hidden="true">
+      <button type="button" class="lib-back" id="libBack">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.41 1.41l4.59-4.59a1 1 0 0 0 0-1.41L10.7 6.7a1 1 0 0 0-1.41 0z"/></svg>
+        <span>بازگشت به کتاب</span>
+      </button>
+      <div id="paneLibBody"></div>
+    </section>
+  </div>
 </aside>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets/js/api.js?v=22"></script>
-<script src="assets/js/app.js?v=22"></script>
+<script src="assets/js/api.js?v=23"></script>
+<script src="assets/js/app.js?v=23"></script>
 </body>
 </html>

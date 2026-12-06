@@ -29,6 +29,7 @@
     heroFormSlot: $('heroFormSlot'), heroAdvSlot: $('heroAdvSlot'),
     drawer: $('drawer'),
     drawerClose: $('drawerClose'), drawerContent: $('drawerContent'),
+    paneBook: $('paneBook'), paneLib: $('paneLib'), paneLibBody: $('paneLibBody'), libBack: $('libBack'),
     btnSaved: $('btnSaved'), savedCount: $('savedCount'),
     savedSection: $('savedSection'), savedInfo: $('savedInfo'),
     savedCards: $('savedCards'), savedEmpty: $('savedEmpty'),
@@ -40,10 +41,9 @@
     page: 1, pageSize: 10, total: 0, lastQuery: '',
     loading: false, searchSeq: 0, abort: null,
     selectedRec: null,
+    selectedTitle: '',
+    openLib: null,           // library whose holdings pane is open
   };
-
-  /* per-record runtime cache: RecordNumber → { libs, copies: Map(orgId → rows) } */
-  const recCache = new Map();
 
   /* ---------- utils ---------- */
   const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -312,7 +312,6 @@
     els.resultsSection.classList.add('hidden');
     els.savedSection.classList.add('hidden');
     els.cards.innerHTML = '';
-    recCache.clear();
     currentRows = [];
     state.selectedRec = null;
     els.hero.classList.remove('compact');
@@ -439,11 +438,7 @@
     }
     /* library counts only for cards that are (about to be) on screen */
     for (const card of container.querySelectorAll('.card[data-rec]')) {
-      const rec = card.dataset.rec;
-      if (!recCache.has(rec)) recCache.set(rec, { libs: null, copies: new Map() });
-      const cached = recCache.get(rec).libs;
-      if (cached) { setLibCountLabel(card, cached.length); continue; }
-      if (countObserver) countObserver.observe(card); else fetchLibCount(card, rec);
+      if (countObserver) countObserver.observe(card); else fetchLibCount(card, card.dataset.rec);
     }
     syncSaveButtons();
   }
@@ -463,16 +458,13 @@
   const renderRows = (rows) => paintCards(els.cards, rows);
 
   async function fetchLibCount(card, rec) {
-    const btnLabel = card.querySelector('.libs-toggle-label');
-    const cached = recCache.get(rec);
-    if (cached && cached.libs) { setLibCountLabel(card, cached.libs.length); return; }
+    const label = card.querySelector('.libs-toggle-label');
     try {
       const libs = await librariesOf(rec, els.fOstan.value, els.fCity.value);
-      const st = recCache.get(rec);
-      if (st) st.libs = libs;
       setLibCountLabel(card, libs.length);
     } catch (_) {
-      if (btnLabel) btnLabel.textContent = 'فهرست کتابخانه‌ها';
+      /* a failed request is "unknown", not "not in any library" */
+      if (label && card.isConnected) label.textContent = 'کتابخانه‌ها: نامشخص';
     }
   }
 
@@ -508,7 +500,19 @@
     paintCards(els.savedCards, currentRows);
   }
 
-  /* ---------- details drawer (slides from the left) ---------- */
+  /* ---------- details drawer: level 1 = the book, level 2 = holdings of one library ---------- */
+  const LIB_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.5 10h-2v7h2v-7zm6 0h-2v7h2v-7zm8.5 9H2v2h19v-2zm-2.5-9h-2v7h2v-7zm-7-6.74L16.71 6H6.29l5.21-2.74m0-2.26L2 6v2h19V6l-9.5-5z"/></svg>';
+  const CHEV_NEXT = '<svg class="chev" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.41 1.41l4.59-4.59a1 1 0 0 0 0-1.41L10.7 6.7a1 1 0 0 0-1.41 0z"/></svg>';
+  const PIN_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>';
+  /* colour legend like the catalog itself: green = present & borrowable, pink = no loan permission, blue = missing */
+  const LEGEND = `
+    <div class="copies-legend">
+      <span class="lg-item"><i class="lg-dot d-ok"></i> موجود با اجازه‌ی امانت</span>
+      <span class="lg-item"><i class="lg-dot d-ref"></i> فاقد اجازه‌ی امانت</span>
+      <span class="lg-item"><i class="lg-dot d-gone"></i> مفقود یا وجین‌شده</span>
+    </div>`;
+  const PERSIAN_COLLATOR = new Intl.Collator('fa');
+
   function detailRowsHtml(d) {
     const put = (label, value) => {
       const v = clean(value);
@@ -533,11 +537,24 @@
     ].join('');
   }
 
+  /** a few short chips for the header: record number, material type, publisher, year, first ISBN */
+  function chipsHtml(d, row) {
+    const chips = [`<span class="tag neutral">شماره‌ی سند: ${fa(row.RecordNumber ?? '—')}</span>`];
+    if (d) {
+      for (const v of [d.matName, d.Nasher, d.saleNashr]) {
+        const t = clean(v);
+        if (t) chips.push(`<span class="tag neutral">${esc(t)}</span>`);
+      }
+      const isbn = clean(d.shabak).split(/[،,]/)[0].trim();
+      if (isbn) chips.push(`<span class="tag neutral">شابک ${esc(isbn)}</span>`);
+    }
+    return chips.join('');
+  }
+
+  /** level 1: cover, title, a save toggle, the full record (collapsed) and the library list */
   function drawerHtml(row, d) {
     const title = clean(row.Titles) || 'بدون عنوان';
     const creator = clean(row.Creators).replace(/^اثر\s+/, '') || '';
-    const recNo = fa(row.RecordNumber ?? '—');
-    const matName = clean(d && d.matName) || 'کتاب';
     const coverReal = esc(coverUrl(row.RecordNumber));
     return `
       <div class="drawer-head">
@@ -548,73 +565,194 @@
         <div class="drawer-head-text">
           <h3 class="drawer-title">${esc(title)}</h3>
           ${creator ? `<div class="drawer-creator">${esc(creator)}</div>` : ''}
-          <div class="card-tags">
-            <span class="tag">${esc(matName)}</span>
-            <span class="tag neutral">شماره‌ی سند: ${recNo}</span>
-          </div>
+          <div class="card-tags" data-chips>${chipsHtml(d, row)}</div>
           <button type="button" class="bm-toggle" data-bm="${esc(row.RecordNumber)}" aria-pressed="false">${BM_ICON}<span class="bm-label">ذخیره</span></button>
         </div>
       </div>
-      <div class="d-rows" data-details>
-        ${d ? detailRowsHtml(d) : '<div class="copies-loading"><span class="spinner"></span> در حال دریافت جزئیات…</div>'}
-      </div>
+      <details class="specs">
+        <summary><span>مشخصات کامل کتاب</span>${CHEV_NEXT}</summary>
+        <div class="d-rows" data-details>
+          ${d ? detailRowsHtml(d) : '<div class="copies-loading"><span class="spinner"></span> در حال دریافت جزئیات…</div>'}
+        </div>
+      </details>
+      <div class="avail-banner" data-banner hidden></div>
       <div class="drawer-libs" data-libs>
-        <div class="drawer-libs-title">موجودیت در کتابخانه‌ها</div>
         <div class="libs-body-inline" data-drawer-libs>
-          <div class="copies-loading"><span class="spinner"></span> در حال دریافت کتابخانه‌ها…</div>
+          ${'<div class="lib-row-sk sk-row"><span class="sk"></span><span class="sk"></span></div>'.repeat(5)}
         </div>
       </div>`;
   }
 
-  function renderDrawerLibs(container, libs) {
-    const box = container.querySelector('[data-drawer-libs]');
-    if (!box) return;
-    if (!libs.length) {
-      box.innerHTML = '<div class="libs-none">در کتابخانه‌های انتخاب‌شده موجود نیست.</div>';
-      return;
-    }
-    const chips = libs.map(l =>
-      `<button type="button" class="lib-chip" data-org="${esc(l.orgId)}" title="نمایش نسخه‌ها">📚 ${esc(l.name)}</button>`
-    ).join('');
-    box.innerHTML = `
-      <div class="libs-list">${chips}</div>
-      <div class="libs-hint">برای دیدن نسخه‌ها، روی نام کتابخانه کلیک کنید.</div>
-      <div class="copies" data-copies></div>`;
+  /** one line under a library's name: how many copies it has and how many are borrowable */
+  function copySummary(copies) {
+    if (!copies.length) return 'نسخه‌ای ثبت نشده';
+    const count = (cls) => copies.filter((c) => c.status.cls === cls).length;
+    const ok = count('st-ok');
+    const gone = count('st-gone');
+    return `${fa(copies.length)} نسخه` +
+      (ok ? ` · ${fa(ok)} قابل امانت` : '') +
+      (gone ? ` · ${fa(gone)} مفقود` : '');
   }
 
-  function renderCopies(container, orgId, copies) {
-    const box = container.querySelector('[data-copies]');
-    if (!box) return;
-    if (!copies.length) {
-      box.innerHTML = '<div class="copies-empty">نسخه‌ای برای این کتابخانه ثبت نشده است.</div>';
-      return;
-    }
-    /* colour legend like the catalog itself: green=present & borrowable, pink=no borrow permission, blue=missing */
-    const legend = `
-      <div class="copies-legend">
-        <span class="lg-item"><i class="lg-dot d-ok"></i> موجود با اجازه‌ی امانت</span>
-        <span class="lg-item"><i class="lg-dot d-ref"></i> فاقد اجازه‌ی امانت</span>
-        <span class="lg-item"><i class="lg-dot d-gone"></i> مفقود یا وجین‌شده</span>
-      </div>`;
-    const cards = copies.map((c, i) => `
-      <div class="copy-card c-${c.status.cls.slice(3)}" style="animation-delay:${Math.min(i * 40, 320)}ms">
-        <span class="copy-status ${c.status.cls}">${esc(c.status.label)}</span>
-        <div class="copy-line"><b>بخش:</b> ${esc(c.section) || '—'}</div>
-        <div class="copy-line"><b>شماره‌ی کنترل:</b> ${esc(c.ctrlNo) || '—'}</div>
-        ${c.rade ? `<div class="copy-line"><b>رده:</b> <span dir="ltr">${esc(c.rade)}</span></div>` : ''}
-        ${c.volume ? `<div class="copy-line"><b>جلد:</b> ${esc(c.volume)}</div>` : ''}
-        <div class="copy-line"><b>شماره‌ی ثبت:</b> ${esc(c.regNo) || '—'}</div>
-        <div class="copy-line"><b>بارکد:</b> <span dir="ltr">${esc(c.barcode) || '—'}</span></div>
-      </div>`).join('');
-    box.innerHTML = `
-      <div class="copies-title">نسخه‌های این کتاب در این کتابخانه (${fa(copies.length)} نسخه)</div>
-      ${legend}
-      <div class="copies-grid">${cards}</div>`;
+  function libRowsHtml(libs) {
+    return libs.map((l) => `
+      <button type="button" class="lib-row" data-org="${esc(l.orgId)}" data-name="${esc(l.name)}">
+        <span class="lib-tile" style="--tile-h:${hashHue(l.name)}">${LIB_ICON}</span>
+        <span class="lib-text">
+          <span class="lib-name">${esc(l.name)}</span>
+          <span class="lib-sum" data-sum></span>
+        </span>
+        ${CHEV_NEXT}
+      </button>`).join('');
   }
+
+  /* a row fetches its copy summary when it scrolls into view inside the drawer */
+  let sumObserver = null;
+
+  function observeSummaries(rec) {
+    if (sumObserver) sumObserver.disconnect();
+    sumObserver = null;
+    if (typeof IntersectionObserver !== 'function') return;
+    sumObserver = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        sumObserver.unobserve(en.target);
+        const row = en.target;
+        const sum = row.querySelector('[data-sum]');
+        if (sum) sum.innerHTML = '<span class="spinner" aria-hidden="true"></span>';
+        copiesOf(rec, row.dataset.org).then((copies) => {
+          if (sum) sum.textContent = copySummary(copies);
+          row.classList.toggle('has-ok', copies.some((c) => c.status.cls === 'st-ok'));
+        }, () => {
+          if (sum) sum.textContent = 'برای دیدن نسخه‌ها کلیک کنید';
+        });
+      }
+    }, { root: els.paneBook, rootMargin: '200px' });
+    for (const row of els.paneBook.querySelectorAll('.lib-row')) sumObserver.observe(row);
+  }
+
+  async function loadDrawerLibs(rec) {
+    const box = els.paneBook.querySelector('[data-drawer-libs]');
+    const banner = els.paneBook.querySelector('[data-banner]');
+    if (!box) return;
+    try {
+      const libs = await librariesOf(rec, els.fOstan.value, els.fCity.value);
+      if (state.selectedRec !== rec) return; // drawer switched meanwhile
+      const sorted = [...libs].sort((a, b) => PERSIAN_COLLATOR.compare(a.name, b.name));
+      if (!sorted.length) {
+        box.innerHTML = '<div class="libs-none">در کتابخانه‌های انتخاب‌شده موجود نیست.</div>';
+      } else {
+        box.innerHTML = `
+          <div class="drawer-libs-title">کتابخانه‌ها</div>
+          <div class="lib-rows">${libRowsHtml(sorted)}</div>`;
+        observeSummaries(rec);
+      }
+      if (banner) {
+        banner.hidden = false;
+        banner.innerHTML = `${LIB_ICON}<div><b>موجود در ${fa(sorted.length)} کتابخانه</b>` +
+          '<small>برای دیدن نسخه‌های هر کتابخانه، روی نامش کلیک کنید.</small></div>';
+      }
+      /* the card badge follows the same answer */
+      const card = /^\d+$/.test(rec) ? document.querySelector(`.card[data-rec="${rec}"]`) : null;
+      if (card) setLibCountLabel(card, sorted.length);
+    } catch (_) {
+      if (state.selectedRec !== rec) return;
+      box.innerHTML = '<div class="libs-error"><span>دریافت کتابخانه‌ها ممکن نشد.</span>' +
+        '<button type="button" class="btn-retry" data-retry-libs>تلاش دوباره</button></div>';
+    }
+  }
+
+  /* ---------- level 2: holdings of one library ---------- */
+
+  const copyCardHtml = (c) => `
+      <div class="copy-card c-${c.status.cls.slice(3)}">
+        <div class="copy-head">
+          <span class="copy-status ${c.status.cls}">${esc(c.status.label)}</span>
+          ${c.copyNo ? `<span class="copy-no">نسخه‌ی ${fa(c.copyNo)}</span>` : ''}
+          ${c.volume ? `<span class="copy-no">جلد ${fa(c.volume)}</span>` : ''}
+          ${c.reservable ? '<span class="copy-reserve">قابل رزرو</span>' : ''}
+        </div>
+        ${c.section ? `<div class="copy-line"><b>بخش:</b> ${esc(c.section)}</div>` : ''}
+        ${c.rade ? `<div class="copy-line"><b>رده:</b> <span dir="auto">${esc(c.rade)}</span></div>` : ''}
+        <div class="copy-line"><b>شماره‌ی ثبت:</b> <span dir="auto">${esc(c.regNo) || '—'}</span></div>
+        <div class="copy-line"><b>بارکد:</b> <span class="mono">${esc(c.barcode) || '—'}</span></div>
+      </div>`;
+
+  function statsHtml(copies) {
+    const count = (cls) => copies.filter((c) => c.status.cls === cls).length;
+    const tile = (v, label, cls) => `<div class="stat-tile ${cls}"><b>${fa(v)}</b><span>${label}</span></div>`;
+    return `<div class="lp-stats">` +
+      tile(copies.length, 'نسخه', 't-all') +
+      tile(count('st-ok'), 'قابل امانت', 't-ok') +
+      tile(count('st-ref'), 'غیرقابل امانت', 't-ref') +
+      tile(count('st-gone'), 'مفقود', 't-gone') +
+      '</div>';
+  }
+
+  /** "where to find it": section, call number, shelf — repeated values are listed once */
+  function findItHtml(copies) {
+    const distinct = (key) => [...new Set(copies.map((c) => c[key]).filter(Boolean))];
+    const parts = [['بخش', distinct('section')], ['رده‌بندی', distinct('rade')], ['شماره‌ی کنترل', distinct('ctrlNo')], ['قفسه', distinct('shelf')]]
+      .filter(([, values]) => values.length)
+      .map(([label, values]) =>
+        `<div class="copy-line"><b>${label}:</b> ${values.map((v) => `<span dir="auto">${esc(v)}</span>`).join('، ')}</div>`)
+      .join('');
+    if (!parts) return '';
+    return `<div class="lp-find"><div class="lp-find-title">${PIN_ICON}<span>جای کتاب در قفسه</span></div>${parts}</div>`;
+  }
+
+  /** copies: null = loading, { error: true } = failed, otherwise the list */
+  function renderLibraryPane(lib, copies) {
+    let body;
+    if (copies === null) {
+      body = '<div class="sk w60"></div><div class="lp-stats-sk"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>' +
+        '<div class="sk lp-card-sk"></div><div class="sk lp-card-sk"></div>';
+    } else if (copies.error) {
+      body = '<div class="libs-error"><span>دریافت نسخه‌ها ممکن نشد.</span>' +
+        '<button type="button" class="btn-retry" data-retry-copies>تلاش دوباره</button></div>';
+    } else if (!copies.length) {
+      body = '<div class="libs-none">نسخه‌ای از این کتاب برای این کتابخانه ثبت نشده است.</div>';
+    } else {
+      body = statsHtml(copies) + findItHtml(copies) +
+        `<div class="copies-title">نسخه‌ها (${fa(copies.length)})</div>${LEGEND}` +
+        `<div class="copies-grid">${copies.map(copyCardHtml).join('')}</div>`;
+    }
+    els.paneLibBody.innerHTML = `
+      <div class="lp-head">
+        <span class="lib-tile lg" style="--tile-h:${hashHue(lib.name)}">${LIB_ICON}</span>
+        <div class="lp-head-text">
+          <h3>${esc(lib.name)}</h3>
+          <div class="lp-book">${esc(state.selectedTitle)}</div>
+        </div>
+      </div>${body}`;
+  }
+
+  function openLibraryPane(lib) {
+    const rec = state.selectedRec;
+    if (!rec) return;
+    state.openLib = lib;
+    renderLibraryPane(lib, null);
+    els.paneLib.classList.add('open');
+    els.paneLib.setAttribute('aria-hidden', 'false');
+    els.paneLib.scrollTop = 0;
+    const current = () => state.selectedRec === rec && state.openLib === lib;
+    copiesOf(rec, lib.orgId).then(
+      (copies) => { if (current()) renderLibraryPane(lib, copies); },
+      () => { if (current()) renderLibraryPane(lib, { error: true }); }
+    );
+  }
+
+  function closeLibraryPane() {
+    els.paneLib.classList.remove('open');
+    els.paneLib.setAttribute('aria-hidden', 'true');
+    state.openLib = null;
+  }
+
+  /* ---------- opening / closing the drawer ---------- */
 
   async function openDrawer(card) {
-    const rec = card.dataset.rec;
-    const row = currentRows.find(r => String(r.RecordNumber) === String(rec));
+    const rec = String(card.dataset.rec);
+    const row = currentRows.find((r) => String(r.RecordNumber) === rec);
     if (!row) return;
 
     /* selection ring moves to the clicked card */
@@ -623,6 +761,7 @@
 
     const wasOpen = els.drawer.classList.contains('open');
     state.selectedRec = rec;
+    state.selectedTitle = clean(row.Titles) || 'بدون عنوان';
 
     /* keep the sticky header visible: the drawer starts right below it */
     document.documentElement.style.setProperty(
@@ -630,8 +769,8 @@
 
     if (wasOpen) {
       /* Google-Images style: content of the open panel swaps with a small fade */
-      els.drawerContent.classList.add('swap-out');
-      await new Promise(r => setTimeout(r, 170));
+      els.paneBook.classList.add('swap-out');
+      await new Promise((r) => setTimeout(r, 170));
       if (state.selectedRec !== rec) return; // another card was clicked meanwhile
     } else {
       els.drawer.classList.add('open');
@@ -639,49 +778,47 @@
       document.body.classList.add('drawer-open');   /* results step aside with animation */
     }
 
-    els.drawerContent.innerHTML = drawerHtml(row, null);
+    closeLibraryPane();
+    if (sumObserver) sumObserver.disconnect();
+    els.paneBook.innerHTML = drawerHtml(row, null);
     syncSaveButtons();
-    els.drawerContent.classList.remove('swap-out');
-    els.drawerContent.scrollTop = 0;
+    els.paneBook.classList.remove('swap-out');
+    els.paneBook.scrollTop = 0;
 
     /* real cover: hide the generated letter when it loads; drop img when it fails */
-    const cimg = els.drawerContent.querySelector('img.cover-img');
-    if (cimg) {
-      const cover = cimg.closest('.cover');
-      cimg.addEventListener('load', () => cover && cover.classList.add('has-img'), { once: true });
-      cimg.addEventListener('error', () => cimg.remove(), { once: true });
-      if (cimg.complete && cimg.naturalWidth > 0 && cover) cover.classList.add('has-img');
+    const img = els.paneBook.querySelector('img.cover-img');
+    if (img) {
+      const cover = img.closest('.cover');
+      img.addEventListener('load', () => cover && cover.classList.add('has-img'), { once: true });
+      img.addEventListener('error', () => img.remove(), { once: true });
+      if (img.complete && img.naturalWidth > 0 && cover) cover.classList.add('has-img');
     }
 
-    /* details */
-    let d = null;
-    try { d = await detailsOf(rec, row.MaterialID, els.fOrgType.value); } catch (_) { d = null; }
-    if (state.selectedRec !== rec) return; // drawer switched meanwhile
-    const rowsBox = els.drawerContent.querySelector('[data-details]');
-    if (rowsBox) rowsBox.innerHTML = d ? detailRowsHtml(d) :
-      '<div class="libs-none">جزئیات بیشتری برای این کتاب ثبت نشده است.</div>';
-
-    /* libraries (cached from the eager count fetch) */
-    const st = recCache.get(rec) || { libs: null, copies: new Map() };
-    if (!st.copies) st.copies = new Map();
-    recCache.set(rec, st);
-    if (!st.libs) {
-      try { st.libs = await librariesOf(rec, els.fOstan.value, els.fCity.value); }
-      catch (_) { st.libs = []; }
-    }
-    if (state.selectedRec === rec) {
-      renderDrawerLibs(els.drawerContent, st.libs);
-      setLibCountLabel(card, st.libs.length);
-    }
+    /* the bibliographic record and the library list arrive independently */
+    const patch = (selector, html) => {
+      if (state.selectedRec !== rec) return;
+      const box = els.paneBook.querySelector(selector);
+      if (box) box.innerHTML = html;
+    };
+    detailsOf(rec, row.MaterialID, els.fOrgType.value).then((d) => {
+      patch('[data-details]', d ? detailRowsHtml(d) : '<div class="libs-none">جزئیات بیشتری برای این کتاب ثبت نشده است.</div>');
+      patch('[data-chips]', chipsHtml(d, row));
+    }, () => {
+      patch('[data-details]', '<div class="libs-none">دریافت مشخصات ممکن نشد؛ با باز کردن دوباره‌ی کتاب دوباره تلاش می‌شود.</div>');
+    });
+    loadDrawerLibs(rec);
   }
 
   function closeDrawer() {
     if (!els.drawer.classList.contains('open')) return;
+    closeLibraryPane();
+    if (sumObserver) sumObserver.disconnect();
     els.drawer.classList.remove('open');
     els.drawer.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('drawer-open');
     for (const c of document.querySelectorAll('.card.selected')) c.classList.remove('selected');
     state.selectedRec = null;
+    state.selectedTitle = '';
   }
 
   for (const list of [els.cards, els.savedCards]) {
@@ -700,7 +837,7 @@
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-bm]');
     if (!btn) return;
-    const row = currentRows.find(r => String(r.RecordNumber) === String(btn.dataset.bm));
+    const row = currentRows.find((r) => String(r.RecordNumber) === String(btn.dataset.bm));
     if (!row) return;
     e.preventDefault();
     e.stopPropagation();
@@ -709,44 +846,31 @@
     else toast('ذخیره شد');
   }, true);
 
-  els.drawerContent.addEventListener('click', async (e) => {
-    const chip = e.target.closest('.lib-chip[data-org]');
-    if (!chip || !state.selectedRec) return;
-    const rec = state.selectedRec;
-    const st = recCache.get(rec);
-    if (!st) return;
-
-    if (chip.classList.contains('active')) {   /* close copies panel */
-      chip.classList.remove('active');
-      const box = els.drawerContent.querySelector('[data-copies]');
-      if (box) box.innerHTML = '';
-      return;
-    }
-    for (const c of els.drawerContent.querySelectorAll('.lib-chip.active')) c.classList.remove('active');
-    chip.classList.add('active');
-    const box = els.drawerContent.querySelector('[data-copies]');
-    if (!box) return;
-    box.innerHTML = '<div class="copies-loading"><span class="spinner"></span> در حال دریافت نسخه‌ها…</div>';
-    try {
-      let copies = st.copies.get(chip.dataset.org);
-      if (!copies) { copies = await copiesOf(rec, chip.dataset.org); st.copies.set(chip.dataset.org, copies); }
-      if (state.selectedRec === rec) renderCopies(els.drawerContent, chip.dataset.org, copies);
-    } catch (e) {
-      console.error('[ketabjoo] copies failed:', e);
-      box.innerHTML = '<div class="copies-empty">دریافت نسخه‌ها ناموفق بود؛ دوباره روی کتابخانه کلیک کنید. <span dir="ltr" style="opacity:.6">(' + esc(e && e.message || '') + ')</span></div>';
-    }
+  els.paneBook.addEventListener('click', (e) => {
+    if (!state.selectedRec) return;
+    if (e.target.closest('[data-retry-libs]')) { loadDrawerLibs(state.selectedRec); return; }
+    const row = e.target.closest('.lib-row[data-org]');
+    if (row) openLibraryPane({ orgId: row.dataset.org, name: row.dataset.name });
   });
+  els.paneLib.addEventListener('click', (e) => {
+    if (e.target.closest('[data-retry-copies]') && state.openLib) openLibraryPane(state.openLib);
+  });
+  els.libBack.addEventListener('click', closeLibraryPane);
 
   els.drawerClose.addEventListener('click', closeDrawer);
   /* scrolling inside the drawer must never scroll the main page (even at its top/bottom edge) */
   els.drawer.addEventListener('wheel', (e) => {
-    const c = els.drawerContent;
+    const c = els.paneLib.classList.contains('open') ? els.paneLib : els.paneBook;
     const noOverflow = c.scrollHeight <= c.clientHeight + 1;
     const atTop = c.scrollTop <= 0 && e.deltaY < 0;
     const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 1 && e.deltaY > 0;
     if (noOverflow || atTop || atBottom) e.preventDefault();
   }, { passive: false });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+  /* Escape closes the library pane first, then the drawer (the search box handles its own Escape) */
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (els.paneLib.classList.contains('open')) closeLibraryPane(); else closeDrawer();
+  });
 
   /* ---------- pager ---------- */
   function renderPager() {
