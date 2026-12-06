@@ -125,13 +125,17 @@
     <div class="cards" id="cards"></div>
 
     <div class="state empty hidden" id="emptyState">
-      <div class="state-emoji" aria-hidden="true">🔍</div>
+      <div class="state-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7 14 5 12 5 9.5S7 5 9.5 5 14 7 14 9.5 12 14 9.5 14"/></svg>
+      </div>
       <h3>نتیجه‌ای پیدا نشد</h3>
       <p>عبارت را کوتاه‌تر بنویسید یا فیلترها را بازتر کنید.</p>
     </div>
 
     <div class="state error hidden" id="errorState">
-      <div class="state-emoji" aria-hidden="true">⚠️</div>
+      <div class="state-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M1 21h22L12 2zm11.5-3h-3v-2h3zm0-4h-3v-4h3z"/></svg>
+      </div>
       <h3>ارتباط با سامانه ممکن نشد</h3>
       <p id="errorMsg">لطفاً اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</p>
       <button type="button" class="btn-retry" id="btnRetry">تلاش دوباره</button>
@@ -158,7 +162,7 @@
 </main>
 
 <footer class="foot">
-  <span>داده‌ها از سامانه‌ی کتابخانه‌های عمومی کشور (samanpl.ir) دریافت می‌شود.</span>
+  <span>داده‌ها از سامانه‌ی کتابخانه‌های عمومی کشور <span dir="ltr">(samanpl.ir)</span> دریافت می‌شود.</span>
 </footer>
 
 <aside class="drawer" id="drawer" aria-hidden="true" aria-label="جزئیات کتاب">

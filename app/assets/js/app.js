@@ -117,7 +117,7 @@
     if (i >= 0) {
       const [removed] = bookmarks.splice(i, 1);
       writeJson(LS_BOOKMARKS, bookmarks);
-      syncSaveButtons();
+      bookmarksChanged();
       return removed;
     }
     bookmarks.unshift({
@@ -126,7 +126,7 @@
       p: clean(row.publishercname), tr: clean(row.translators), at: Date.now(),
     });
     writeJson(LS_BOOKMARKS, bookmarks);
-    syncSaveButtons();
+    bookmarksChanged();
     return null;
   }
 
@@ -135,7 +135,7 @@
     bookmarks.push(b);
     bookmarks.sort((x, y) => y.at - x.at);
     writeJson(LS_BOOKMARKS, bookmarks);
-    syncSaveButtons();
+    bookmarksChanged();
   }
 
   /* ---------- recent searches on this device (same folding rules as the Android app) ---------- */
@@ -188,6 +188,11 @@
   let suggestItems = [];     // queries currently listed
   let suggestActive = -1;    // keyboard cursor
 
+  /* focusing the search box by itself is a favor for mouse users; on a touch screen it would
+     only pop up the keyboard */
+  const FINE_POINTER = typeof window.matchMedia === 'function'
+    && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
   function hideSuggestions() {
     els.suggest.classList.add('hidden');
     els.suggest.innerHTML = '';
@@ -235,11 +240,12 @@
 
   /** focus without popping the suggestions (programmatic focus on load / back on home) */
   function focusQuery() {
+    if (!FINE_POINTER) return;
     els.query.focus();
     hideSuggestions();
   }
 
-  els.query.addEventListener('focus', () => { setAdvanced(false); renderSuggestions(); });
+  els.query.addEventListener('focus', renderSuggestions);
   els.query.addEventListener('input', renderSuggestions);
   els.query.addEventListener('keydown', (e) => {
     if (els.suggest.classList.contains('hidden')) return;
@@ -256,6 +262,9 @@
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('.search-wrap')) hideSuggestions();
   });
+  /* pressing a row (or its remove icon) must not take the focus from the input: the list only
+     exists while the box is focused, so losing focus would close it right after the first tap */
+  els.suggest.addEventListener('pointerdown', (e) => e.preventDefault());
   els.suggest.addEventListener('click', (e) => {
     const rm = e.target.closest('[data-remove]');
     if (rm) {
@@ -389,7 +398,7 @@
     const pub = clean(row.publishercname) || '—';
     const rec = String(row.RecordNumber ?? '');
     const recNo = fa(rec || '—');
-    const letter = esc([...title][0] || '📖');
+    const letter = esc([...title][0]);
     const icon = esc(materialIconUrl(row.MaterialID));
     const delay = Math.min(i * 55, 500);
     return `
@@ -397,8 +406,8 @@
         <button type="button" class="bm-btn" data-bm="${esc(rec)}" aria-pressed="false" aria-label="ذخیره‌ی این کتاب" title="ذخیره">${BM_ICON}</button>
         <div class="cover" style="${coverStyle(title)}">
           <span class="cover-letter">${letter}</span>
-          <img class="cover-img" alt="جلد کتاب" src="${esc(coverUrl(row.RecordNumber))}">
-          <img class="mat-icon" alt="" src="${icon}">
+          <img class="cover-img" alt="جلد کتاب" loading="lazy" decoding="async" src="${esc(coverUrl(row.RecordNumber))}">
+          <img class="mat-icon" alt="" loading="lazy" src="${icon}">
         </div>
         <div class="card-body">
           <h3 class="card-title">${esc(title)}</h3>
@@ -408,12 +417,7 @@
             <span class="tag neutral">شماره‌ی سند: ${recNo}</span>
             ${row.translators && clean(row.translators) ? `<span class="tag neutral">مترجم: ${esc(clean(row.translators))}</span>` : ''}
           </div>
-          <div class="libs-cta">
-            <span class="libs-toggle">
-              <span class="libs-toggle-label">در حال دریافت کتابخانه‌ها…</span>
-              <span class="spinner hidden" aria-hidden="true"></span>
-            </span>
-          </div>
+          <div class="card-libs"><span class="lib-count">در حال دریافت کتابخانه‌ها…</span></div>
         </div>
       </article>`;
   }
@@ -458,20 +462,19 @@
   const renderRows = (rows) => paintCards(els.cards, rows);
 
   async function fetchLibCount(card, rec) {
-    const label = card.querySelector('.libs-toggle-label');
     try {
       const libs = await librariesOf(rec, els.fOstan.value, els.fCity.value);
       setLibCountLabel(card, libs.length);
     } catch (_) {
       /* a failed request is "unknown", not "not in any library" */
-      if (label && card.isConnected) label.textContent = 'کتابخانه‌ها: نامشخص';
+      if (card.isConnected) card.querySelector('.lib-count').textContent = 'کتابخانه‌ها: نامشخص';
     }
   }
 
   function setLibCountLabel(card, n) {
-    const btnLabel = card.querySelector('.libs-toggle-label');
-    if (!btnLabel || !card.isConnected) return;
-    btnLabel.textContent = n > 0
+    const label = card.querySelector('.lib-count');
+    if (!label || !card.isConnected) return;
+    label.textContent = n > 0
       ? `موجود در ${fa(n)} کتابخانه`
       : 'در کتابخانه‌ها موجود نیست';
     card.classList.toggle('zero-libs', n === 0);
@@ -490,6 +493,12 @@
       const label = btn.querySelector('.bm-label');
       if (label) label.textContent = on ? 'ذخیره شد' : 'ذخیره';
     }
+  }
+
+  /* the saved list is rebuilt only when the bookmarks themselves change — never from a repaint
+     of that list (paintCards syncs the buttons too, which would loop back here) */
+  function bookmarksChanged() {
+    syncSaveButtons();
     if (state.view === 'saved') renderSaved();
   }
 
@@ -559,7 +568,7 @@
     return `
       <div class="drawer-head">
         <div class="cover cover-lg" style="${coverStyle(title)}">
-          <span class="cover-letter">${esc([...title][0] || '📖')}</span>
+          <span class="cover-letter">${esc([...title][0])}</span>
           <img class="cover-img" alt="جلد کتاب" src="${coverReal}">
         </div>
         <div class="drawer-head-text">
@@ -578,7 +587,7 @@
       <div class="avail-banner" data-banner hidden></div>
       <div class="drawer-libs" data-libs>
         <div class="libs-body-inline" data-drawer-libs>
-          ${'<div class="lib-row-sk sk-row"><span class="sk"></span><span class="sk"></span></div>'.repeat(5)}
+          ${'<div class="lib-row-sk"><span class="sk"></span><span class="sk"></span></div>'.repeat(5)}
         </div>
       </div>`;
   }
@@ -829,7 +838,9 @@
     list.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       const card = e.target.closest('.card[data-rec]');
-      if (card) { e.preventDefault(); openDrawer(card); }
+      if (!card || e.target !== card) return;   // the save button inside the card keeps its own keys
+      e.preventDefault();
+      openDrawer(card);
     });
   }
 
@@ -970,9 +981,8 @@
     }
   }
 
-  /* the form must never navigate: capture-phase belt before the regular handler */
-  els.form.addEventListener('submit', (e) => e.preventDefault(), true);
-  els.form.addEventListener('submit', (e) => { runSearch(1); });
+  /* the form must never navigate */
+  els.form.addEventListener('submit', (e) => { e.preventDefault(); runSearch(1); });
   els.btnRetry.addEventListener('click', () => runSearch(state.page));
   els.pageSize.addEventListener('change', () => runSearch(1));
 

@@ -199,8 +199,10 @@ function buildGridBody(draw, start, length) {
 
 /* `signal` lets a superseded search be cut off at the network level */
 async function search({ filters, page = 1, pageSize = 10, signal }) {
-  /* 1) submit criteria (server stores them in the session; response body is intentionally empty) */
-  await postForm('ProfessionalSearch/Index', buildCriteria(filters), signal);
+  /* 1) submit criteria (server stores them in the session; response body is intentionally empty).
+        A failure here must stop the search: the grid would otherwise answer with the previous criteria */
+  const submitted = await postForm('ProfessionalSearch/Index', buildCriteria(filters), signal);
+  if (!submitted.ok) throw new Error('HTTP ' + submitted.status + ' on ProfessionalSearch/Index');
 
   /* 2) fetch the paged result grid */
   const start = (page - 1) * pageSize;
