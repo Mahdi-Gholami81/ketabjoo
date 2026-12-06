@@ -4,6 +4,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// کلید امضای انتشار — روی CI از Secretهای ریپو می‌آید (فایل keystore از base64 ساخته می‌شود).
+// بدون آن (ساخت محلی) APK با کلید debug امضا می‌شود؛ با REQUIRE_RELEASE_KEY=true نبودن کلید خطا است
+// تا هرگز نسخه‌ای به‌غلط با کلید debug منتشر نشود.
+val releaseKeystorePath = System.getenv("KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("KEY_ALIAS")
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+val hasReleaseKey = listOf(releaseKeystorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+    .all { !it.isNullOrBlank() }
+if (System.getenv("REQUIRE_RELEASE_KEY") == "true" && !hasReleaseKey) {
+    throw GradleException("Release signing key is missing: set KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD")
+}
+
 android {
     namespace = "com.ketabjoo.app"
     compileSdk = 34
@@ -16,12 +29,23 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(releaseKeystorePath ?: "")
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // برای توزیع غیر-پلی‌استور: امضا با کلید debug تا APK نصب‌پذیر باشد
-            signingConfig = signingConfigs.getByName("debug")
+            // انتشار: کلید دائمی (روی CI). ساخت محلی بدون آن با کلید debug امضا می‌شود تا APK نصب‌پذیر بماند
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
