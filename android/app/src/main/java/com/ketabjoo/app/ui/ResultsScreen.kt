@@ -15,87 +15,100 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun ResultsScreen(state: AppState) {
+    val box = rememberSearchBox(state)
+    val showingSuggestions = box.suggestions.isNotEmpty()
+
     Column(Modifier.fillMaxSize()) {
-        // نوار بالای فشرده: لوگو + جعبه جستجو + فیلتر
+        // نوار بالای فشرده: لوگو + جعبه‌ی جستجو (دکمه‌ی فیلتر داخل خود کادر)
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(start = 4.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "کتاب‌جو",
-                fontWeight = FontWeight.Black,
-                fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable { state.goHome() }
-                    .padding(horizontal = 6.dp)
-            )
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = { state.query = it },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp),
-                singleLine = true,
-                shape = RoundedCornerShape(26.dp),
-                placeholder = { Text("نام کتاب…", fontSize = MaterialTheme.typography.bodyMedium.fontSize) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { state.runSearch(1) })
-            )
-            IconButtonCompact(icon = { Icon(Icons.Filled.Search, contentDescription = "جستجو") }) {
-                state.runSearch(1)
+            IconButton(
+                onClick = { state.goHome() },
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = "بازگشت به خانه",
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
-            IconButtonCompact(icon = { Icon(Icons.Filled.Menu, contentDescription = "فیلترها") }) {
-                state.showFilters = true
-            }
+            Spacer(Modifier.width(4.dp))
+            SearchField(
+                box,
+                Modifier.weight(1f),
+                leading = {
+                    IconButton(onClick = {
+                        box.dismiss()
+                        state.showFilters = true
+                    }) {
+                        Icon(
+                            Icons.Filled.Tune,
+                            contentDescription = "تنظیمات پیشرفته",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
         }
 
-        Text(
-            "${faNum(state.total)} نتیجه برای «${state.lastQuery}»",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
+        if (showingSuggestions) {
+            // تا وقتی پیشنهادها باز هستند، جای لیست نتایج را می‌گیرند
+            SearchSuggestions(
+                box,
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        } else {
+            ResultsTitle(state)
+            // حین عوض شدن صفحه، نتیجه‌ی فعلی می‌ماند و فقط این نوار نشان می‌دهد
+            if (state.loading && state.rows.isNotEmpty()) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
 
-        // حین عوض شدن صفحه، نتیجه‌ی فعلی می‌ماند و فقط این نوار نشان می‌دهد
-        if (state.loading && state.rows.isNotEmpty()) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-
-        when {
-            state.loading && state.rows.isEmpty() -> LoadingList()
-            state.rows.isEmpty() && state.errorMsg != null -> ErrorState(state)
-            state.rows.isEmpty() -> EmptyState()
-            else -> ResultsList(state)
+            when {
+                state.loading && state.rows.isEmpty() -> LoadingList()
+                state.rows.isEmpty() && state.errorMsg != null -> ErrorState(state)
+                state.rows.isEmpty() -> EmptyState()
+                else -> ResultsList(state)
+            }
         }
     }
+}
+
+@Composable
+private fun ResultsTitle(state: AppState) {
+    Text(
+        "${faNum(state.total)} نتیجه برای «${state.lastQuery}»",
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold
+    )
 }
 
 @Composable
@@ -208,17 +221,5 @@ private fun ErrorState(state: AppState) {
         )
         Spacer(Modifier.height(14.dp))
         Button(onClick = { state.runSearch(state.page) }) { Text("تلاش دوباره") }
-    }
-}
-
-@Composable
-private fun IconButtonCompact(icon: @Composable () -> Unit, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(42.dp)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        icon()
     }
 }

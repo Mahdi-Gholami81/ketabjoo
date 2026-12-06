@@ -15,6 +15,8 @@ import com.ketabjoo.app.BuildConfig
 import com.ketabjoo.app.api.GithubUpdater
 import com.ketabjoo.app.api.SamanplApi
 import com.ketabjoo.app.data.LocalStore
+import com.ketabjoo.app.data.pushRecent
+import com.ketabjoo.app.data.suggestQueries
 import com.ketabjoo.app.data.toggleBookmark as toggleInList
 import com.ketabjoo.app.model.Bookmark
 import com.ketabjoo.app.model.BookRow
@@ -83,6 +85,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
     /** شماره‌های سند کتاب‌های نشان‌شده — برای پرسش سریعِ «این کتاب ذخیره شده؟» */
     val savedIds: Set<Long> by derivedStateOf { bookmarks.map { it.book.recordNumber }.toSet() }
 
+    /** جستجوهای اخیر، جدیدترین اول (حداکثر ۲۰) */
+    var recentSearches by mutableStateOf<List<String>>(emptyList())
+        private set
+
     private var searchJob: Job? = null
     private var cascadeJob: Job? = null
 
@@ -96,15 +102,18 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var fields by mutableStateOf(listOf(DropdownItem("b200_a", "عنوان")))
 
     init {
-        loadBookmarks()
+        loadLocalData()
         loadMeta()
         checkUpdate()
     }
 
-    private fun loadBookmarks() {
+    private fun loadLocalData() {
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { store.loadBookmarks() }
+            val (saved, recent) = withContext(Dispatchers.IO) {
+                store.loadBookmarks() to store.loadRecentSearches()
+            }
             bookmarks = saved
+            recentSearches = recent
         }
     }
 
@@ -229,6 +238,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 total = r.total
                 lastQuery = q
                 this@AppState.page = page
+                if (page == 1) recordSearch(q)   // فقط جستجوی موفق، نه عوض کردن صفحه
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -244,6 +254,29 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 if (isActive) loading = false
             }
         }
+    }
+
+    /** جستجو با عبارت فعلی کادر (کلید جستجوی کیبورد یا دکمه) */
+    fun submitSearch() = runSearch(1)
+
+    // ---------- جستجوهای اخیر ----------
+
+    /** پیشنهادهای زیر کادر جستجو: وقتی خالی است ۵ جستجوی اخیر، وگرنه جستجوهایی که با تایپ شروع می‌شوند */
+    fun suggestions(): List<String> = suggestQueries(recentSearches, query)
+
+    private fun recordSearch(query: String) {
+        recentSearches = pushRecent(recentSearches, query)
+        store.saveRecentSearches(recentSearches)
+    }
+
+    fun removeRecent(query: String) {
+        recentSearches = recentSearches - query
+        store.saveRecentSearches(recentSearches)
+    }
+
+    fun clearRecent() {
+        recentSearches = emptyList()
+        store.saveRecentSearches(emptyList())
     }
 
     private fun messageOf(e: Throwable): String = when {
