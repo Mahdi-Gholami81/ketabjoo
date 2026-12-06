@@ -26,6 +26,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -83,13 +84,18 @@ fun ResultsScreen(state: AppState) {
             buildString {
                 append(faNum(state.total))
                 append(" نتیجه برای «")
-                append(state.query.trim())
+                append(state.lastQuery)
                 append("»")
             },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
+
+        // حین عوض شدن صفحه، نتیجه‌ی فعلی می‌ماند و فقط این نوار نشان می‌دهد
+        if (state.loading && state.rows.isNotEmpty()) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
 
         when {
             state.loading && state.rows.isEmpty() -> LoadingList()
@@ -200,13 +206,13 @@ private fun PagerRow(state: AppState) {
         ) {
             Button(
                 onClick = { state.runSearch(1) },
-                enabled = state.page > 1,
+                enabled = state.page > 1 && !state.loading,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
             ) { Text("اول") }
             Spacer(Modifier.width(6.dp))
             Button(
                 onClick = { state.runSearch(state.page - 1) },
-                enabled = state.page > 1,
+                enabled = state.page > 1 && !state.loading,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
             ) { Text("قبلی") }
             Text(
@@ -217,13 +223,13 @@ private fun PagerRow(state: AppState) {
             )
             Button(
                 onClick = { state.runSearch(state.page + 1) },
-                enabled = state.page < pages,
+                enabled = state.page < pages && !state.loading,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
             ) { Text("بعدی") }
             Spacer(Modifier.width(6.dp))
             Button(
                 onClick = { state.runSearch(pages) },
-                enabled = state.page < pages,
+                enabled = state.page < pages && !state.loading,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
             ) { Text("آخر") }
         }

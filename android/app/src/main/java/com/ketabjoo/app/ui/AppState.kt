@@ -1,26 +1,51 @@
 package com.ketabjoo.app.ui
 
+import android.app.Application
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.ketabjoo.app.BuildConfig
 import com.ketabjoo.app.api.GithubUpdater
 import com.ketabjoo.app.api.SamanplApi
 import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.DropdownItem
 import com.ketabjoo.app.model.Filters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
-/** وضعیت کل اپ — یک کلاس ساده با stateهای Compose */
-class AppState(private val scope: kotlinx.coroutines.CoroutineScope) {
+/** صفحه‌های اصلی اپ */
+enum class Screen { Home, Results }
 
-    var searchMode by mutableStateOf(false)
+/** پیش‌فرض‌های فیلتر: کتابخانه‌های عمومی شهر قم */
+private val DEFAULTS = Filters()
+
+/** پیام خطای پاسخ غیر JSON در [SamanplApi] */
+private const val INVALID_RESPONSE = "پاسخ نامعتبر از سامانه"
+
+/**
+ * وضعیت کل اپ — یک ViewModel با stateهای Compose.
+ * ViewModel است تا با چرخش گوشی وضعیت (نتایج، فیلترها، کتاب بازشده) از بین نرود.
+ */
+class AppState(app: Application) : AndroidViewModel(app) {
+
+    var screen by mutableStateOf(Screen.Home)
     var query by mutableStateOf("")
+
+    /** عبارتی که نتایج فعلی برای آن گرفته شده‌اند؛ جعبه‌ی جستجو ممکن است بعدش عوض شده باشد */
+    var lastQuery by mutableStateOf("")
     var loading by mutableStateOf(false)
     var errorMsg by mutableStateOf<String?>(null)
     var total by mutableStateOf(0)
@@ -31,7 +56,11 @@ class AppState(private val scope: kotlinx.coroutines.CoroutineScope) {
     var showFilters by mutableStateOf(false)
     var selected by mutableStateOf<BookRow?>(null)
     var libCounts by mutableStateOf<Map<Long, Int>>(emptyMap())
-    var updateInfo by mutableStateOf<com.ketabjoo.app.api.GithubUpdater.UpdateInfo?>(null)
+    var updateInfo by mutableStateOf<GithubUpdater.UpdateInfo?>(null)
+    val snackbar = SnackbarHostState()
+
+    private var searchJob: Job? = null
+    private var cascadeJob: Job? = null
 
     // ---------- لیست‌های کشویی (با پیش‌فرض‌های سریع) ----------
     var orgTypes by mutableStateOf(listOf(DropdownItem("10000", "نهاد کتابخانه‌های عمومی کشور")))
@@ -42,18 +71,46 @@ class AppState(private val scope: kotlinx.coroutines.CoroutineScope) {
     var mats by mutableStateOf(listOf(DropdownItem("10101010", "همه ماده ها")))
     var fields by mutableStateOf(listOf(DropdownItem("b200_a", "عنوان")))
 
-    fun loadMeta() {
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { SamanplApi.listLibTypes() }.onSuccess { if (it.isNotEmpty()) orgTypes = it }
-                runCatching { SamanplApi.listLanguages() }.onSuccess { if (it.isNotEmpty()) langs = it }
-                runCatching { SamanplApi.listMaterials() }.onSuccess { if (it.isNotEmpty()) mats = it }
-                runCatching { SamanplApi.listOstans(filters.orgType) }.onSuccess { if (it.isNotEmpty()) ostans = it }
-                runCatching { SamanplApi.listCities(filters.ostan) }.onSuccess { if (it.isNotEmpty()) cities = it }
-                runCatching { SamanplApi.listLibs(filters.city) }.onSuccess { if (it.isNotEmpty()) libs = it }
-                runCatching { SamanplApi.listFields(filters.mat) }.onSuccess { if (it.isNotEmpty()) fields = it }
+    init {
+        loadMeta()
+        checkUpdate()
+    }
+
+    /** لیست خالی را مثل «دریافت نشد» می‌گیرد تا پیش‌فرض‌های سریع سر جایشان بمانند */
+    private suspend fun <T> fetchOrDefault(block: suspend () -> List<T>): List<T>? =
+        runSuspendCatching { block() }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    private fun loadMeta() {
+        viewModelScope.launch {
+            val f = filters
+            coroutineScope {
+                val libTypes = async { fetchOrDefault { SamanplApi.listLibTypes() } }
+                val languages = async { fetchOrDefault { SamanplApi.listLanguages() } }
+                val materials = async { fetchOrDefault { SamanplApi.listMaterials() } }
+                val fieldList = async { fetchOrDefault { SamanplApi.listFields(f.mat) } }
+
+                // زنجیره‌ی استان → شهر → کتابخانه: هر گام پس از انتخاب گام قبل
+                fetchOrDefault { SamanplApi.listOstans(f.orgType) }?.let { ostans = it }
+                val ostan = pick(ostans, DEFAULTS.ostan)
+                fetchOrDefault { SamanplApi.listCities(ostan) }?.let { cities = it }
+                val city = pick(cities, DEFAULTS.city)
+                fetchOrDefault { SamanplApi.listLibs(city) }?.let { libs = it }
+                if (filters == f) {   // اگر کاربر در این بین فیلتری عوض نکرده باشد
+                    filters = f.copy(ostan = ostan, city = city, lib = pick(libs, DEFAULTS.lib))
+                }
+
+                libTypes.await()?.let { orgTypes = it }
+                languages.await()?.let { langs = it }
+                materials.await()?.let { mats = it }
+                fieldList.await()?.let { fields = it }
+                if (filters.field == f.field) filters = filters.copy(field = pick(fields, DEFAULTS.field))
             }
-            // چک بروزرسانی با هر ورود به برنامه
+        }
+    }
+
+    /** چک بروزرسانی با هر ورود به برنامه (یک بار برای هر عمر ViewModel) */
+    private fun checkUpdate() {
+        viewModelScope.launch {
             updateInfo = withContext(Dispatchers.IO) {
                 runCatching { GithubUpdater.checkForUpdate(BuildConfig.VERSION_NAME) }.getOrNull()
             }
@@ -63,66 +120,40 @@ class AppState(private val scope: kotlinx.coroutines.CoroutineScope) {
     // ---------- تغییر فیلترهای زنجیره‌ای ----------
 
     private fun pick(items: List<DropdownItem>, preferred: String): String =
-        if (items.any { it.id == preferred }) preferred else (items.firstOrNull { it.id == "10101010" }?.id ?: items.firstOrNull()?.id ?: preferred)
+        if (items.any { it.id == preferred }) preferred
+        else (items.firstOrNull { it.id == DEFAULTS.lib }?.id ?: items.firstOrNull()?.id ?: preferred)
+
+    /** زنجیره‌ی لیست‌های وابسته را بعد از تغییر نوع کتابخانه/استان/شهر از نو می‌خواند */
+    private fun reloadCascade() {
+        cascadeJob?.cancel()
+        cascadeJob = viewModelScope.launch {
+            val f = filters
+            fetchOrDefault { SamanplApi.listOstans(f.orgType) }?.let { ostans = it }
+            val ostan = pick(ostans, DEFAULTS.ostan)
+            filters = filters.copy(ostan = ostan)
+
+            fetchOrDefault { SamanplApi.listCities(ostan) }?.let { cities = it }
+            val city = pick(cities, DEFAULTS.city)
+            filters = filters.copy(city = city)
+
+            fetchOrDefault { SamanplApi.listLibs(city) }?.let { libs = it }
+            filters = filters.copy(lib = pick(libs, DEFAULTS.lib))
+        }
+    }
 
     fun setOrgType(v: String) {
         filters = filters.copy(orgType = v)
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val o = SamanplApi.listOstans(v)
-                    if (o.isNotEmpty()) ostans = o
-                }
-                val ostan = pick(ostans, "10031")
-                withContext(Dispatchers.Main) { filters = filters.copy(ostan = ostan) }
-                runCatching {
-                    val c = SamanplApi.listCities(ostan)
-                    if (c.isNotEmpty()) cities = c
-                }
-                val city = pick(cities, "11284")
-                withContext(Dispatchers.Main) { filters = filters.copy(city = city) }
-                runCatching {
-                    val l = SamanplApi.listLibs(city)
-                    if (l.isNotEmpty()) libs = l
-                }
-                val lib = pick(libs, "10101010")
-                withContext(Dispatchers.Main) { filters = filters.copy(lib = lib) }
-            }
-        }
+        reloadCascade()
     }
 
     fun setOstan(v: String) {
         filters = filters.copy(ostan = v)
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val c = SamanplApi.listCities(v)
-                    if (c.isNotEmpty()) cities = c
-                }
-                val city = pick(cities, "11284")
-                withContext(Dispatchers.Main) { filters = filters.copy(city = city) }
-                runCatching {
-                    val l = SamanplApi.listLibs(city)
-                    if (l.isNotEmpty()) libs = l
-                }
-                val lib = pick(libs, "10101010")
-                withContext(Dispatchers.Main) { filters = filters.copy(lib = lib) }
-            }
-        }
+        reloadCascade()
     }
 
     fun setCity(v: String) {
         filters = filters.copy(city = v)
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val l = SamanplApi.listLibs(v)
-                    if (l.isNotEmpty()) libs = l
-                }
-                val lib = pick(libs, "10101010")
-                withContext(Dispatchers.Main) { filters = filters.copy(lib = lib) }
-            }
-        }
+        reloadCascade()
     }
 
     fun setFilter(key: String, value: String) {
@@ -132,12 +163,10 @@ class AppState(private val scope: kotlinx.coroutines.CoroutineScope) {
             "mat" -> {
                 filters = filters.copy(mat = value)
                 // فیلدهای جستجو به نوع ماده وابسته‌اند
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        runCatching { SamanplApi.listFields(value) }.onSuccess { if (it.isNotEmpty()) fields = it }
-                    }
-                    val field = if (fields.any { it.id == "b200_a" }) "b200_a" else (fields.firstOrNull()?.id ?: "b200_a")
-                    filters = filters.copy(field = field)
+                cascadeJob?.cancel()
+                cascadeJob = viewModelScope.launch {
+                    fetchOrDefault { SamanplApi.listFields(value) }?.let { fields = it }
+                    filters = filters.copy(field = pick(fields, DEFAULTS.field))
                 }
             }
             "field" -> filters = filters.copy(field = value)
@@ -151,22 +180,29 @@ class AppState(private val scope: kotlinx.coroutines.CoroutineScope) {
     fun runSearch(page: Int = 1) {
         val q = query.trim()
         if (q.isEmpty()) return
-        scope.launch {
+        val f = filters.copy(query = q)
+        searchJob?.cancel()   // جستجوی قبلی دیگر به کار نمی‌آید
+        searchJob = viewModelScope.launch {
             loading = true
             errorMsg = null
-            searchMode = true
+            screen = Screen.Results
+            selected = null
+            if (page == 1) {   // جستجوی جدید: اسکلتون به‌جای نتیجه‌ی قبلی
+                rows = emptyList()
+                total = 0
+                libCounts = emptyMap()
+            }
             try {
-                val f = filters.copy(query = q)
-                val r = withContext(Dispatchers.IO) { SamanplApi.search(f, page, pageSize) }
-                total = r.total
+                val r = SamanplApi.search(f, page, pageSize)
                 rows = r.rows
+                total = r.total
+                lastQuery = q
                 this@AppState.page = page
-                selected = null
-                // شمارش کتابخانه‌های نگهدارنده برای برچسب کارت‌ها (موازی)
+                // شمار کتابخانه‌های نگهدارنده برای برچسب کارت‌ها (موازی)
                 val counts = coroutineScope {
-                    rows.map { row ->
-                        async(Dispatchers.IO) {
-                            val n = runCatching {
+                    r.rows.map { row ->
+                        async {
+                            val n = runSuspendCatching {
                                 SamanplApi.librariesOf(row.recordNumber, f.ostan, f.city).size
                             }.getOrDefault(-1)
                             row.recordNumber to n
@@ -174,24 +210,46 @@ class AppState(private val scope: kotlinx.coroutines.CoroutineScope) {
                     }.awaitAll()
                 }.toMap()
                 libCounts = counts
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                errorMsg = e.message ?: "خطای نامشخص"
-                rows = emptyList()
-                total = 0
+                if (rows.isEmpty()) {   // صفحه‌ی اول: حالت خطا با «تلاش دوباره»
+                    errorMsg = messageOf(e)
+                    total = 0
+                } else {                // عوض کردن صفحه: نتیجه‌ی فعلی می‌ماند و فقط خبر می‌دهیم
+                    val failedPage = page
+                    viewModelScope.launch {
+                        val retry = snackbar.showSnackbar(
+                            message = "صفحه‌ی ${faNum(failedPage)} بارگذاری نشد",
+                            actionLabel = "تلاش دوباره",
+                        ) == SnackbarResult.ActionPerformed
+                        if (retry) runSearch(failedPage)
+                    }
+                }
             } finally {
-                loading = false
+                // اگر همین جستجو لغو شده باشد، جستجوی جدیدی که جای آن را گرفته هنوز در حال کار است
+                if (isActive) loading = false
             }
         }
     }
 
+    private fun messageOf(e: Throwable): String = when {
+        e.message == INVALID_RESPONSE -> "پاسخ سامانه نامعتبر بود؛ دوباره تلاش کنید"
+        e is UnknownHostException -> "اتصال اینترنت یافت نشد"
+        e is SocketTimeoutException -> "پاسخی از سامانه نگرفتیم"
+        else -> e.message ?: "خطای نامشخص"
+    }
+
     fun goHome() {
-        searchMode = false
+        searchJob?.cancel()
+        screen = Screen.Home
         rows = emptyList()
         total = 0
         selected = null
         errorMsg = null
         page = 1
         libCounts = emptyMap()
+        lastQuery = ""
     }
 
     fun openDetails(row: BookRow) {

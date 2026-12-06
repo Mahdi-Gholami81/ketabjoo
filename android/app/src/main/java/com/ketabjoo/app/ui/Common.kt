@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.ketabjoo.app.api.SamanplApi
+import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 
 /** تبدیل ارقام لاتین به فارسی */
@@ -33,7 +34,18 @@ fun faNum(v: Any): String = v.toString().map { ch ->
     if (ch in '0'..'9') ('۰' + (ch - '0')) else ch
 }.joinToString("")
 
-fun cleanText(s: String?): String = (s ?: "").trim().replace(Regex("\\s+"), " ")
+private val MULTI_SPACE = Regex("\\s+")
+
+fun cleanText(s: String?): String = (s ?: "").trim().replace(MULTI_SPACE, " ")
+
+/** مثل runCatching، ولی لغو کوروتین را به‌جای خطا قورت نمی‌دهد */
+inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
+}
 
 private fun hslColor(h: Float, s: Float, l: Float): Color {
     val c = (1f - abs(2f * l - 1f)) * s
