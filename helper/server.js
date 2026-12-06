@@ -4,8 +4,8 @@
  * https://www.samanpl.ir with a persistent cookie jar (ASP.NET_SessionId).
  * Everything runs on this machine only — nothing is hosted anywhere.
  *
- * Run:  node server.js     (or use START-KETABJOO.bat)
- * Then: http://127.0.0.1:8486
+ * Run:  node server.js [--open]     (or use START-KETABJOO.bat)
+ * Then: the address printed in the console (http://127.0.0.1:8486, or the next free port)
  */
 'use strict';
 
@@ -13,11 +13,13 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { exec } = require('child_process');
 
 const APP_DIR = path.join(__dirname, '..', 'app');
 const UPSTREAM_HOST = 'www.samanpl.ir';
 const START_PORT = 8486;
 const MAX_TRIES = 10;
+const OPEN_BROWSER = process.argv.includes('--open');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -28,6 +30,7 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.map': 'application/json',
@@ -50,7 +53,9 @@ function rememberCookies(res) {
 }
 
 /* ---------- upstream proxy ---------- */
-function proxyUpstream(upstreamPath, method, body, reqHeaders, cb) {
+
+/** cb(err, { status, contentType, buffer }); returns the request so the caller can cut it off */
+function proxyUpstream(upstreamPath, method, body, cb) {
   const headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
     'Accept': 'application/json, text/javascript, */*; q=0.01',
@@ -85,6 +90,7 @@ function proxyUpstream(upstreamPath, method, body, reqHeaders, cb) {
   req.on('error', (e) => cb(e));
   if (body && body.length) req.write(body);
   req.end();
+  return req;
 }
 
 function sendJson(res, status, obj) {
@@ -93,30 +99,57 @@ function sendJson(res, status, obj) {
   res.end(buf);
 }
 
+/** cb(err, body) — err is set when the body never arrived completely (client gone, body too large) */
 function readBody(req, cb) {
   const chunks = [];
   let size = 0;
+  let done = false;
+  const finish = (err, body) => { if (done) return; done = true; cb(err, body); };
   req.on('data', (c) => {
+    if (done) return;
     size += c.length;
-    if (size > 1024 * 1024) { req.destroy(); cb(Buffer.alloc(0)); return; }
+    if (size > 1024 * 1024) { req.destroy(); finish(new Error('body too large')); return; }
     chunks.push(c);
   });
-  req.on('end', () => cb(Buffer.concat(chunks)));
-  req.on('error', () => cb(Buffer.alloc(0)));
+  req.on('end', () => finish(null, Buffer.concat(chunks)));
+  req.on('error', (e) => finish(e));
 }
 
 /* ---------- static files ---------- */
 function serveStatic(res, urlPath) {
-  const cleanPath = urlPath.split('?')[0]; // ignore query strings
-  let rel = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '');
+  let rel;
+  try { rel = decodeURIComponent(urlPath.split('?')[0]); }   // ignore the query string
+  catch (_) { res.writeHead(400); res.end('bad request'); return; }
+  if (rel.includes('\0')) { res.writeHead(400); res.end('bad request'); return; }
+  rel = rel === '/' ? 'index.html' : rel.replace(/^\/+/, '');
   const filePath = path.normalize(path.join(APP_DIR, rel));
-  if (!filePath.startsWith(APP_DIR)) { res.writeHead(403); res.end('forbidden'); return; }
+  /* normalize() has already folded every ".."; the trailing separator keeps out sibling
+     folders whose name merely starts with "app" */
+  if (filePath !== APP_DIR && !filePath.startsWith(APP_DIR + path.sep)) {
+    res.writeHead(403); res.end('forbidden'); return;
+  }
   fs.readFile(filePath, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404 — not found'); return; }
     const type = MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
     res.end(data);
   });
+}
+
+/* ---------- opening the browser (--open) ---------- */
+function openBrowser(url) {
+  const quote = (s) => `"${s}"`;
+  const cmd = process.platform === 'win32' ? `start "" ${quote(url)}`
+    : process.platform === 'darwin' ? `open ${quote(url)}`
+    : `xdg-open ${quote(url)}`;
+  const failed = () => console.log('[ketabjoo] could not open the browser — open this address yourself: ' + url);
+  /* best effort: a browser that will not start must never take the helper down.
+     spawn() throws for some invalid shells and reports other failures through the callback */
+  try {
+    exec(cmd, (err) => { if (err) failed(); });
+  } catch (_) {
+    failed();
+  }
 }
 
 /* ---------- server ---------- */
@@ -130,9 +163,13 @@ const server = http.createServer((req, res) => {
 
   const PROXY_PREFIX = '/api/proxy/';
   if (u.startsWith(PROXY_PREFIX)) {
-    readBody(req, (body) => {
+    readBody(req, (bodyErr, body) => {
+      /* A request the browser no longer waits for (a superseded search) must never reach the
+         catalog: forwarded without its body it would blank the session's search criteria. */
+      if (bodyErr) { res.destroy(); return; }
       const upstreamPath = '/' + u.slice(PROXY_PREFIX.length); // keeps query string, restores leading slash
-      proxyUpstream(upstreamPath, req.method, body, req.headers, (err, out) => {
+      const upstream = proxyUpstream(upstreamPath, req.method, body, (err, out) => {
+        if (res.writableEnded || res.destroyed) return;   // client went away meanwhile
         if (err || !out || out.status >= 400) {
           const detail = err ? err.message : ('HTTP ' + (out ? out.status : '?'));
           console.error('[ketabjoo] upstream fail:', req.method, upstreamPath, '→', detail,
@@ -143,6 +180,7 @@ const server = http.createServer((req, res) => {
         res.writeHead(out.status, { 'Content-Type': out.contentType || 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(out.buffer);
       });
+      res.on('close', () => { if (!res.writableEnded) upstream.destroy(); });
     });
     return;
   }
@@ -164,9 +202,11 @@ server.on('error', (e) => {
 });
 
 server.listen({ host: '127.0.0.1', port: START_PORT }, () => {
+  const address = 'http://127.0.0.1:' + port + '/';
   console.log('======================================================');
   console.log('  کتاب‌جو (Ketabjoo) — local helper');
-  console.log('  http://127.0.0.1:' + port);
+  console.log('  ' + address);
   console.log('  (فقط روی همین کامپیوتر اجرا می‌شود؛ برای بستن Ctrl+C)');
   console.log('======================================================');
+  if (OPEN_BROWSER) openBrowser(address);
 });

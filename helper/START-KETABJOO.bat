@@ -12,6 +12,7 @@ if errorlevel 1 (
 )
 
 echo Starting Ketabjoo local helper...
-start "" cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:8486/"
-node server.js
+rem --open: the helper opens the browser itself on the port it actually got
+rem (8486 may be busy, in which case it moves on to 8487, 8488, ...)
+node server.js --open
 pause
