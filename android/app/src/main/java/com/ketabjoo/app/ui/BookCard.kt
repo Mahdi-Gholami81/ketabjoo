@@ -1,0 +1,122 @@
+package com.ketabjoo.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ketabjoo.app.model.BookRow
+
+/** کارت یک کتاب در فهرست نتایج */
+@Composable
+fun BookCard(state: AppState, row: BookRow, modifier: Modifier = Modifier) {
+    // شمار کتابخانه‌ها فقط برای کارت‌هایی پرسیده می‌شود که روی صفحه‌اند (LazyColumn فقط همان‌ها را می‌سازد)
+    LaunchedEffect(row.recordNumber) { state.ensureLibCount(row) }
+
+    Card(
+        onClick = { state.openDetails(row) },
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(12.dp)) {
+            CoverBox(
+                title = row.title,
+                recordNumber = row.recordNumber,
+                modifier = Modifier.width(64.dp),
+                height = 92.dp
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    row.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (row.creators.isNotEmpty()) {
+                    Text(
+                        row.creators,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (row.publisher.isNotEmpty()) {
+                    Text(
+                        row.publisher,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                LibCountChip(count = state.libCounts[row.recordNumber], onRetry = { state.retryLibCount(row) })
+            }
+        }
+    }
+}
+
+/** برچسب «موجود در N کتابخانه» — خطای شبکه «نامشخص» نشان داده می‌شود، نه «موجود نیست» */
+@Composable
+private fun LibCountChip(count: LibCount?, onRetry: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val text: String
+    val container: Color
+    val content: Color
+    var retry = false
+    when {
+        count == null || count.loading -> {
+            text = "در حال دریافت کتابخانه‌ها…"
+            container = scheme.surfaceVariant
+            content = scheme.onSurfaceVariant
+        }
+        count.failed -> {
+            text = "کتابخانه‌ها: نامشخص — تلاش دوباره"
+            container = scheme.error.copy(alpha = 0.12f)
+            content = scheme.error
+            retry = true
+        }
+        count.value == 0 -> {
+            text = "در کتابخانه‌ها موجود نیست"
+            container = scheme.surfaceVariant
+            content = scheme.onSurfaceVariant
+        }
+        else -> {
+            text = "موجود در ${faNum(count.value ?: 0)} کتابخانه"
+            container = scheme.secondary.copy(alpha = 0.14f)
+            content = scheme.secondary
+        }
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = container,
+        modifier = Modifier.then(if (retry) Modifier.clickable(onClick = onRetry) else Modifier)
+    ) {
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = content
+        )
+    }
+}

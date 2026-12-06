@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -18,7 +19,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -28,6 +28,14 @@ import java.net.UnknownHostException
 
 /** صفحه‌های اصلی اپ */
 enum class Screen { Home, Results }
+
+/** شمار کتابخانه‌های دارای یک کتاب روی کارتش؛ [scope] یعنی این شمار برای کدام استان/شهر گرفته شده */
+data class LibCount(
+    val scope: String,
+    val value: Int? = null,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+)
 
 /** پیش‌فرض‌های فیلتر: کتابخانه‌های عمومی شهر قم */
 private val DEFAULTS = Filters()
@@ -55,7 +63,9 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var filters by mutableStateOf(Filters())
     var showFilters by mutableStateOf(false)
     var selected by mutableStateOf<BookRow?>(null)
-    var libCounts by mutableStateOf<Map<Long, Int>>(emptyMap())
+
+    /** به‌ازای هر شماره‌ی سند؛ با mutableStateMap تا تغییر شمار یک کارت فقط همان کارت را بازترسیم کند */
+    val libCounts = mutableStateMapOf<Long, LibCount>()
     var updateInfo by mutableStateOf<GithubUpdater.UpdateInfo?>(null)
     val snackbar = SnackbarHostState()
 
@@ -190,7 +200,6 @@ class AppState(app: Application) : AndroidViewModel(app) {
             if (page == 1) {   // جستجوی جدید: اسکلتون به‌جای نتیجه‌ی قبلی
                 rows = emptyList()
                 total = 0
-                libCounts = emptyMap()
             }
             try {
                 val r = SamanplApi.search(f, page, pageSize)
@@ -198,18 +207,6 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 total = r.total
                 lastQuery = q
                 this@AppState.page = page
-                // شمار کتابخانه‌های نگهدارنده برای برچسب کارت‌ها (موازی)
-                val counts = coroutineScope {
-                    r.rows.map { row ->
-                        async {
-                            val n = runSuspendCatching {
-                                SamanplApi.librariesOf(row.recordNumber, f.ostan, f.city).size
-                            }.getOrDefault(-1)
-                            row.recordNumber to n
-                        }
-                    }.awaitAll()
-                }.toMap()
-                libCounts = counts
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -240,6 +237,35 @@ class AppState(app: Application) : AndroidViewModel(app) {
         else -> e.message ?: "خطای نامشخص"
     }
 
+    // ---------- شمار کتابخانه‌های هر کارت ----------
+
+    private val countScope: String get() = "${filters.ostan}/${filters.city}"
+
+    /**
+     * شمار کتابخانه‌های دارای [row] را می‌گیرد، فقط اگر هنوز برای همین استان/شهر گرفته نشده باشد.
+     * از کارت‌هایی صدا زده می‌شود که روی صفحه هستند، پس درخواست‌ها به‌اندازه‌ی کارت‌های دیده‌شده است.
+     */
+    fun ensureLibCount(row: BookRow) {
+        val rec = row.recordNumber
+        val f = filters
+        val scope = "${f.ostan}/${f.city}"
+        val current = libCounts[rec]
+        if (current != null && current.scope == scope && (current.loading || current.value != null || current.failed)) return
+        libCounts[rec] = LibCount(scope = scope, loading = true)
+        viewModelScope.launch {
+            val result = runSuspendCatching { SamanplApi.librariesOf(rec, f.ostan, f.city).size }
+            libCounts[rec] = result.fold(
+                onSuccess = { LibCount(scope = scope, value = it) },
+                onFailure = { LibCount(scope = scope, failed = true) }
+            )
+        }
+    }
+
+    fun retryLibCount(row: BookRow) {
+        libCounts.remove(row.recordNumber)
+        ensureLibCount(row)
+    }
+
     fun goHome() {
         searchJob?.cancel()
         screen = Screen.Home
@@ -248,7 +274,6 @@ class AppState(app: Application) : AndroidViewModel(app) {
         selected = null
         errorMsg = null
         page = 1
-        libCounts = emptyMap()
         lastQuery = ""
     }
 

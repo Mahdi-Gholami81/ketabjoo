@@ -20,13 +20,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -38,10 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.ketabjoo.app.model.BookRow
 
 @Composable
 fun ResultsScreen(state: AppState) {
@@ -56,7 +51,7 @@ fun ResultsScreen(state: AppState) {
             Text(
                 "کتاب‌جو",
                 fontWeight = FontWeight.Black,
-                fontSize = 18.sp,
+                fontSize = MaterialTheme.typography.titleMedium.fontSize,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clickable { state.goHome() }
@@ -70,7 +65,7 @@ fun ResultsScreen(state: AppState) {
                     .height(54.dp),
                 singleLine = true,
                 shape = RoundedCornerShape(26.dp),
-                placeholder = { Text("نام کتاب…", fontSize = 14.sp) },
+                placeholder = { Text("نام کتاب…", fontSize = MaterialTheme.typography.bodyMedium.fontSize) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { state.runSearch(1) })
             )
@@ -83,12 +78,7 @@ fun ResultsScreen(state: AppState) {
         }
 
         Text(
-            buildString {
-                append(faNum(state.total))
-                append(" نتیجه برای «")
-                append(state.lastQuery)
-                append("»")
-            },
+            "${faNum(state.total)} نتیجه برای «${state.lastQuery}»",
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
@@ -121,77 +111,6 @@ private fun ResultsList(state: AppState) {
             }
         }
         PagerRow(state)
-    }
-}
-
-@Composable
-private fun BookCard(state: AppState, row: BookRow) {
-    Card(
-        onClick = { state.openDetails(row) },
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(Modifier.padding(12.dp)) {
-            CoverBox(
-                title = row.title,
-                recordNumber = row.recordNumber,
-                modifier = Modifier.width(64.dp),
-                height = 92.dp
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    row.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (row.creators.isNotEmpty()) {
-                    Text(
-                        row.creators,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (row.publisher.isNotEmpty()) {
-                    Text(
-                        row.publisher,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                val count = state.libCounts[row.recordNumber]
-                val label = when {
-                    count == null -> "در حال دریافت کتابخانه‌ها…"
-                    count > 0 -> "موجود در ${faNum(count)} کتابخانه"
-                    else -> "در کتابخانه‌ها موجود نیست"
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (count != null && count > 0)
-                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
-                    else
-                        MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        label,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (count != null && count > 0)
-                            MaterialTheme.colorScheme.secondary
-                        else
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
     }
 }
 
