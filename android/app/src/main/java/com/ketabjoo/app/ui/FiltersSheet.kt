@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -66,7 +67,7 @@ fun FiltersSheet(state: AppState) {
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.padding(4.dp))
+            Spacer(Modifier.height(4.dp))
 
             FilterRow("نوع کتابخانه", state.filters.orgType, state.orgTypes) { state.setOrgType(it) }
             FilterRow("استان", state.filters.ostan, state.ostans) { state.setOstan(it) }
@@ -90,7 +91,7 @@ fun FiltersSheet(state: AppState) {
             ) {
                 Text("اعمال و جستجو", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
-            Spacer(Modifier.padding(10.dp))
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
