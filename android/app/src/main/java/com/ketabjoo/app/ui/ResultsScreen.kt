@@ -1,8 +1,7 @@
 package com.ketabjoo.app.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,13 +14,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -113,6 +116,7 @@ private fun ResultsTitle(state: AppState) {
 
 @Composable
 private fun ResultsList(state: AppState) {
+    val pages = pageCount(state.total, state.pageSize)
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -123,63 +127,91 @@ private fun ResultsList(state: AppState) {
                 BookCard(state, row)
             }
         }
-        PagerRow(state)
+        // با یک صفحه، پیجر فقط جا می‌گیرد
+        if (pages > 1) PagerRow(state, pages)
     }
 }
 
+private fun pageCount(total: Int, pageSize: Int): Int =
+    if (pageSize > 0) (total + pageSize - 1) / pageSize else 1
+
+/** قبلی/بعدی و «صفحه‌ی فعلی از کل» — تا وقتی صفحه‌ی بعدی می‌آید قفل است */
 @Composable
-private fun PagerRow(state: AppState) {
-    val pages = if (state.pageSize > 0) (state.total + state.pageSize - 1) / state.pageSize else 1
+private fun PagerRow(state: AppState, pages: Int) {
     Surface(tonalElevation = 2.dp) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = { state.runSearch(1) },
-                enabled = state.page > 1 && !state.loading,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-            ) { Text("اول") }
-            Spacer(Modifier.width(6.dp))
-            Button(
+            // در راست‌به‌چپ «قبلی» به سمت راست و «بعدی» به سمت چپ اشاره می‌کند
+            FilledTonalIconButton(
                 onClick = { state.runSearch(state.page - 1) },
-                enabled = state.page > 1 && !state.loading,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-            ) { Text("قبلی") }
+                enabled = state.page > 1 && !state.loading
+            ) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "صفحه‌ی قبلی")
+            }
             Text(
                 "صفحه‌ی ${faNum(state.page)} از ${faNum(pages)}",
-                modifier = Modifier.padding(horizontal = 12.dp),
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.bodyMedium
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
             )
-            Button(
+            FilledTonalIconButton(
                 onClick = { state.runSearch(state.page + 1) },
-                enabled = state.page < pages && !state.loading,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-            ) { Text("بعدی") }
-            Spacer(Modifier.width(6.dp))
-            Button(
-                onClick = { state.runSearch(pages) },
-                enabled = state.page < pages && !state.loading,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-            ) { Text("آخر") }
+                enabled = state.page < pages && !state.loading
+            ) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "صفحه‌ی بعدی")
+            }
         }
     }
 }
 
+/** جای‌نگه‌دارِ کارت‌ها تا جواب جستجو برسد */
 @Composable
 private fun LoadingList() {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Spacer(Modifier.height(40.dp))
-        CircularProgressIndicator()
-        Spacer(Modifier.height(16.dp))
-        Text("در حال جستجو…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        repeat(6) { SkeletonCard() }
+    }
+}
+
+@Composable
+private fun SkeletonCard() {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(12.dp)
+    ) {
+        ShimmerBox(
+            Modifier
+                .width(64.dp)
+                .height(92.dp),
+            shape = RoundedCornerShape(10.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShimmerBox(Modifier.fillMaxWidth(0.8f).height(18.dp))
+            ShimmerBox(Modifier.fillMaxWidth(0.55f).height(14.dp))
+            ShimmerBox(Modifier.fillMaxWidth(0.4f).height(14.dp))
+            ShimmerBox(
+                Modifier
+                    .width(130.dp)
+                    .height(22.dp),
+                shape = RoundedCornerShape(999.dp)
+            )
+        }
     }
 }
 
