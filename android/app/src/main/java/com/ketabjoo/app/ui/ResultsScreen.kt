@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -256,7 +258,7 @@ private fun EmptyState() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("🔍", fontSize = 44.sp)
+        IconBadge(Icons.Filled.SearchOff)
         Spacer(Modifier.height(10.dp))
         Text("نتیجه‌ای پیدا نشد", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
@@ -273,7 +275,11 @@ private fun ErrorState(state: AppState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("⚠️", fontSize = 44.sp)
+        IconBadge(
+            Icons.Filled.CloudOff,
+            container = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+            tint = MaterialTheme.colorScheme.error
+        )
         Spacer(Modifier.height(10.dp))
         Text("ارتباط با سامانه ممکن نشد", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(

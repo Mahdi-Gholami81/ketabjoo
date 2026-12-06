@@ -6,8 +6,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -61,8 +67,7 @@ private fun hslColor(h: Float, s: Float, l: Float): Color {
         else -> { r = c; b = x }
     }
     val m = l - c / 2f
-    return Color(
-        (r + m).coerceIn(0f, 1f),
+    return Color(        (r + m).coerceIn(0f, 1f),
         (g + m).coerceIn(0f, 1f),
         (b + m).coerceIn(0f, 1f)
     )
@@ -81,18 +86,21 @@ fun CoverBox(
 ) {
     val url = SamanplApi.coverUrl(recordNumber)
     var failed by remember(recordNumber) { mutableStateOf(false) }
-    val hue = remember(title) { abs(title.hashCode()) % 360 }
-    val hue2 = (hue + 46) % 360
+    // رنگ جلد از عنوان کتاب می‌آید؛ hashCode می‌تواند منفی باشد
+    val hue = remember(title) { ((title.hashCode() % 360) + 360) % 360 }
+    val brush = remember(hue) {
+        Brush.linearGradient(
+            listOf(hslColor(hue.toFloat(), 0.62f, 0.46f), hslColor(((hue + 46) % 360).toFloat(), 0.58f, 0.30f))
+        )
+    }
+    val letter = remember(title) {
+        if (title.isEmpty()) "" else String(Character.toChars(title.codePointAt(0)))
+    }
 
     Box(
         modifier
             .height(height)
-            .background(
-                brush = Brush.linearGradient(
-                    listOf(hslColor(hue.toFloat(), 0.62f, 0.46f), hslColor(hue2.toFloat(), 0.58f, 0.30f))
-                ),
-                shape = RoundedCornerShape(10.dp)
-            ),
+            .background(brush, shape = RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center
     ) {
         if (url != null && !failed) {
@@ -101,16 +109,36 @@ fun CoverBox(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                onError = { _ -> failed = true }
+                onError = { failed = true }
             )
+        } else if (letter.isEmpty()) {
+            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
         } else {
             Text(
-                text = if (title.isBlank()) "📖" else title.first().toString(),
+                text = letter,
                 color = Color.White,
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Black
             )
         }
+    }
+}
+
+/** آیکون داخل یک دایره‌ی رنگی — برای حالت‌های خالی/خطا (ایموجی روی هر گوشی شکل دیگری دارد) */
+@Composable
+fun IconBadge(
+    imageVector: ImageVector,
+    modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+    tint: Color = MaterialTheme.colorScheme.primary
+) {
+    Box(
+        modifier
+            .background(container, CircleShape)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(imageVector, contentDescription = null, tint = tint, modifier = Modifier.size(34.dp))
     }
 }
 
@@ -122,7 +150,7 @@ fun InfoRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 0.dp, end = 12.dp)
+            modifier = Modifier.padding(end = 12.dp)
         )
         Text(
             value,

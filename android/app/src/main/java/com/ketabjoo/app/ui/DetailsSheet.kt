@@ -12,13 +12,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -182,7 +187,14 @@ fun DetailsSheet(state: AppState, row: BookRow) {
                                         if (copies[lib.orgId] == null) loadCopies(lib.orgId)
                                     }
                                 },
-                                label = { Text("📚 ${lib.name}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.LocalLibrary,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(FilterChipDefaults.IconSize)
+                                    )
+                                },
+                                label = { Text(lib.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             )
                         }
                     }
@@ -214,7 +226,7 @@ fun DetailsSheet(state: AppState, row: BookRow) {
                                         fontWeight = FontWeight.Bold
                                     )
                                     Spacer(Modifier.height(6.dp))
-                                    list.forEachIndexed { i, copy -> CopyCard(copy, i) }
+                                    list.forEach { copy -> CopyCard(copy) }
                                 }
                             }
                         }
@@ -240,37 +252,26 @@ private fun HorizontalDividerThin() {
 
 /** کارت نسخه با رنگ وضعیت — دقیقاً مثل راهنمای خود سامانه */
 @Composable
-private fun CopyCard(copy: CopyInfo, index: Int) {
-    val borderColor = when (copy.statusKind) {
-        "ok" -> Color(0xFF34C98E)
-        "ref" -> Color(0xFFF08AB5)
-        else -> Color(0xFF7FB8F0)
-    }
-    val tint = when (copy.statusKind) {
-        "ok" -> Color(0x1234C98E)
-        "ref" -> Color(0x12F08AB5)
-        else -> Color(0x127FB8F0)
-    }
+private fun CopyCard(copy: CopyInfo) {
+    val colors = copyColors()
+    val kind = copy.statusKind
+    val stripe = colors.stripe(kind)
     Card(
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.6.dp, borderColor),
-        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = tint),
+        border = BorderStroke(1.6.dp, stripe),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = stripe.copy(alpha = 0.07f)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Surface(shape = RoundedCornerShape(999.dp), color = borderColor.copy(alpha = 0.22f)) {
+            Surface(shape = RoundedCornerShape(999.dp), color = colors.container(kind)) {
                 Text(
                     copy.statusLabel,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = when (copy.statusKind) {
-                        "ok" -> Color(0xFF14803F)
-                        "ref" -> Color(0xFFA13B62)
-                        else -> Color(0xFF2B6AA3)
-                    }
+                    color = colors.label(kind)
                 )
             }
             Spacer(Modifier.height(4.dp))

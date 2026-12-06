@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#5B4FD8</color>
+    <!-- رنگ پنجره تا اولین فریم Compose با پس‌زمینه‌ی اپ یکی باشد -->
+    <color name="window_background">#F4F5FB</color>
+    <color name="status_bar">#5B4FD8</color>
 </resources>
