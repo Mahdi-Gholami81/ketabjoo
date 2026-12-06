@@ -202,11 +202,13 @@
 
   function renderSuggestions() {
     const query = clean(els.query.value);
-    const items = suggestQueries(query);
+    /* right after a search the box still holds the query that was just run; clicking it then
+       should offer the whole history (to switch to another recent search), not that one match */
+    const recentMode = !query || query === state.lastQuery;   // history with a remove button per row
+    const items = recentMode ? recent.slice(0, RECENT_SHOW) : suggestQueries(query);
     suggestItems = items;
     suggestActive = -1;
     if (!items.length || document.activeElement !== els.query) { hideSuggestions(); return; }
-    const recentMode = !query;   // empty box: history with a remove button per row
     els.suggest.innerHTML = (recentMode ? `
       <div class="suggest-head">
         <span class="suggest-title">جستجوهای اخیر</span>
@@ -241,19 +243,28 @@
   /** focus without popping the suggestions (programmatic focus on load / back on home) */
   function focusQuery() {
     if (!FINE_POINTER) return;
+    /* already focused means the user got there first (and may be looking at the list): leave it */
+    if (document.activeElement === els.query) return;
     els.query.focus();
     hideSuggestions();
   }
 
   els.query.addEventListener('focus', renderSuggestions);
+  /* the box is often focused already (auto-focus on the home page): a click on a focused box
+     fires no focus event, so the list has to be asked for here too */
+  els.query.addEventListener('click', renderSuggestions);
   els.query.addEventListener('input', renderSuggestions);
   els.query.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      /* a browser wipes a search box on Escape; the typed text must stay */
+      e.preventDefault();
+      if (!els.suggest.classList.contains('hidden')) hideSuggestions(); else closeTopPanel();
+      return;
+    }
     if (els.suggest.classList.contains('hidden')) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(-1); }
-    else if (e.key === 'Enter') {
-      if (suggestActive >= 0) { e.preventDefault(); pickSuggestion(suggestItems[suggestActive]); }
-    } else if (e.key === 'Escape') { e.preventDefault(); hideSuggestions(); }
+    else if (e.key === 'Enter' && suggestActive >= 0) { e.preventDefault(); pickSuggestion(suggestItems[suggestActive]); }
   });
   els.query.addEventListener('blur', () => setTimeout(() => {
     // a click on a suggestion lands right after blur; only hide if the focus really left
@@ -736,13 +747,21 @@
       </div>${body}`;
   }
 
-  function openLibraryPane(lib) {
+  let libOpener = null;   // library row that opened the pane; it gets the focus back on return
+
+  function openLibraryPane(lib, opener) {
     const rec = state.selectedRec;
     if (!rec) return;
     state.openLib = lib;
+    libOpener = opener || libOpener;
     renderLibraryPane(lib, null);
     els.paneLib.classList.add('open');
     els.paneLib.setAttribute('aria-hidden', 'false');
+    els.paneLib.inert = false;
+    /* the book pane is covered now: keep it out of the tab order and out of the accessibility tree */
+    els.paneBook.setAttribute('aria-hidden', 'true');
+    els.paneBook.inert = true;
+    els.libBack.focus({ preventScroll: true });
     els.paneLib.scrollTop = 0;
     const current = () => state.selectedRec === rec && state.openLib === lib;
     copiesOf(rec, lib.orgId).then(
@@ -751,13 +770,32 @@
     );
   }
 
-  function closeLibraryPane() {
+  /** restoreFocus: coming back with the "return" button or Escape lands on the row that was chosen */
+  function closeLibraryPane({ restoreFocus = false } = {}) {
+    const focusWasInside = els.paneLib.contains(document.activeElement);
     els.paneLib.classList.remove('open');
     els.paneLib.setAttribute('aria-hidden', 'true');
+    els.paneLib.inert = true;
+    els.paneBook.removeAttribute('aria-hidden');
+    els.paneBook.inert = false;
     state.openLib = null;
+    /* only when the user was working inside the pane — never steal the focus from the search box */
+    if (restoreFocus && focusWasInside && libOpener && libOpener.isConnected) libOpener.focus({ preventScroll: true });
+    libOpener = null;
   }
 
   /* ---------- opening / closing the drawer ---------- */
+
+  /* the panel starts right under the sticky header. The header changes height when the window is
+     narrowed (the search bar wraps) or a phone is turned, so the offset is kept in step with it
+     instead of being measured once when the panel opens */
+  const topbarEl = document.querySelector('.topbar');
+  function syncHeaderHeight() {
+    document.documentElement.style.setProperty('--header-h', topbarEl.getBoundingClientRect().height + 'px');
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(syncHeaderHeight).observe(topbarEl);
+  window.addEventListener('resize', syncHeaderHeight);
+  syncHeaderHeight();
 
   async function openDrawer(card) {
     const rec = String(card.dataset.rec);
@@ -772,10 +810,6 @@
     state.selectedRec = rec;
     state.selectedTitle = clean(row.Titles) || 'بدون عنوان';
 
-    /* keep the sticky header visible: the drawer starts right below it */
-    document.documentElement.style.setProperty(
-      '--header-h', ((document.querySelector('.topbar') || {}).offsetHeight || 0) + 'px');
-
     if (wasOpen) {
       /* Google-Images style: content of the open panel swaps with a small fade */
       els.paneBook.classList.add('swap-out');
@@ -784,6 +818,7 @@
     } else {
       els.drawer.classList.add('open');
       els.drawer.setAttribute('aria-hidden', 'false');
+      els.drawer.inert = false;
       document.body.classList.add('drawer-open');   /* results step aside with animation */
     }
 
@@ -793,6 +828,7 @@
     syncSaveButtons();
     els.paneBook.classList.remove('swap-out');
     els.paneBook.scrollTop = 0;
+    if (!wasOpen) els.drawerClose.focus({ preventScroll: true });   // keyboard users land inside the panel
 
     /* real cover: hide the generated letter when it loads; drop img when it fails */
     const img = els.paneBook.querySelector('img.cover-img');
@@ -820,14 +856,19 @@
 
   function closeDrawer() {
     if (!els.drawer.classList.contains('open')) return;
+    const opener = document.querySelector('.card.selected');
+    const focusWasInside = els.drawer.contains(document.activeElement);
     closeLibraryPane();
     if (sumObserver) sumObserver.disconnect();
     els.drawer.classList.remove('open');
     els.drawer.setAttribute('aria-hidden', 'true');
+    els.drawer.inert = true;
     document.body.classList.remove('drawer-open');
     for (const c of document.querySelectorAll('.card.selected')) c.classList.remove('selected');
     state.selectedRec = null;
     state.selectedTitle = '';
+    /* back to the card that opened the panel — unless the focus is elsewhere (e.g. the search box) */
+    if (focusWasInside && opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
 
   for (const list of [els.cards, els.savedCards]) {
@@ -861,12 +902,12 @@
     if (!state.selectedRec) return;
     if (e.target.closest('[data-retry-libs]')) { loadDrawerLibs(state.selectedRec); return; }
     const row = e.target.closest('.lib-row[data-org]');
-    if (row) openLibraryPane({ orgId: row.dataset.org, name: row.dataset.name });
+    if (row) openLibraryPane({ orgId: row.dataset.org, name: row.dataset.name }, row);
   });
   els.paneLib.addEventListener('click', (e) => {
     if (e.target.closest('[data-retry-copies]') && state.openLib) openLibraryPane(state.openLib);
   });
-  els.libBack.addEventListener('click', closeLibraryPane);
+  els.libBack.addEventListener('click', () => closeLibraryPane({ restoreFocus: true }));
 
   els.drawerClose.addEventListener('click', closeDrawer);
   /* scrolling inside the drawer must never scroll the main page (even at its top/bottom edge) */
@@ -877,10 +918,14 @@
     const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 1 && e.deltaY > 0;
     if (noOverflow || atTop || atBottom) e.preventDefault();
   }, { passive: false });
-  /* Escape closes the library pane first, then the drawer (the search box handles its own Escape) */
+  /** Escape closes the top-most layer: the library pane first, then the book panel */
+  function closeTopPanel() {
+    if (els.paneLib.classList.contains('open')) closeLibraryPane({ restoreFocus: true }); else closeDrawer();
+  }
+  /* the search box handles its own Escape (and keeps the typed text) */
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
-    if (els.paneLib.classList.contains('open')) closeLibraryPane(); else closeDrawer();
+    closeTopPanel();
   });
 
   /* ---------- pager ---------- */
