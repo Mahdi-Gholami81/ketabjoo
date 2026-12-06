@@ -80,6 +80,29 @@ class SamanplApiParsingTest {
     }
 
     @Test
+    fun copyOf_readsShelfAndReservePermission() {
+        fun copy(reserve: Boolean?, shelf: String?) = SamanplApi.copyOf(
+            JSONObject("""{"VaziatNoskhe":7,"EjazeAmanat":true,"SectionName":"پایگاه اصلی","ShelfNumber":$shelf,"EjazeReserv":$reserve}""")
+        )
+
+        assertTrue(copy(true, "\"۳\"").reservable)
+        assertEquals("۳", copy(true, "\"۳\"").shelf)
+        assertTrue(!copy(null, null).reservable)   // JSON null هرگز true نیست
+        assertEquals("", copy(null, null).shelf)
+    }
+
+    @Test
+    fun detailsChips_keepsMaterialPublisherYearAndFirstIsbnOnly() {
+        val o = JSONArray(
+            """[{"matName":"کتاب","Nasher":"امیرکبیر","MahalNashr":"تهران","saleNashr":"۱۳۴۹",
+                "shabak":"۹۶۴۰۰۰۴۱۸۹، ۹۷۸۹۶۴۰۰۰۴۱۹۷، ۹۷۸۹۶۴۰۰۰۴۲۰۳","TitleE":null}]"""
+        ).getJSONObject(0)
+
+        assertEquals(listOf("کتاب", "امیرکبیر", "۱۳۴۹", "شابک ۹۶۴۰۰۰۴۱۸۹"), SamanplApi.detailsChips(o))
+        assertTrue(SamanplApi.detailsChips(JSONObject()).isEmpty())
+    }
+
+    @Test
     fun copyOf_joinsPrimaryAndSecondaryCallNumbers_andKeepsJsonNullEmpty() {
         val copy = SamanplApi.copyOf(
             JSONObject("""{"VaziatNoskhe":7,"EjazeAmanat":true,"SectionName":"پایگاه اصلی",

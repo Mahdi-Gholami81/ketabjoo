@@ -1,6 +1,7 @@
 package com.ketabjoo.app.api
 
 import android.util.Log
+import com.ketabjoo.app.model.BookDetails
 import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.CopyInfo
 import com.ketabjoo.app.model.DropdownItem
@@ -271,15 +272,29 @@ object SamanplApi {
         ).joinToString("/")
         return CopyInfo(
             section = o.text("SectionName"),
+            shelf = o.text("ShelfNumber"),
             barcode = o.text("Barcode"),
             regNo = o.text("ShomareSabt"),
             ctrlNo = o.text("ShomareKaterD"),
             volume = o.text("ShomareJeldNoskhe"),
             copyNo = o.text("ShomareNoskhe"),
             rade = rade,
+            reservable = o.optBoolean("EjazeReserv", false),
             statusLabel = label,
             statusKind = kind
         )
+    }
+
+    /** چند چیپ کوتاه برای هدر جزئیات: نوع ماده، ناشر، سال نشر و اولین شابک */
+    internal fun detailsChips(o: JSONObject): List<String> {
+        val chips = mutableListOf<String>()
+        listOf("matName", "Nasher", "saleNashr").forEach { key ->
+            o.text(key).trim().takeIf { it.isNotEmpty() }?.let(chips::add)
+        }
+        o.text("shabak").trim().split('،', ',').firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            chips.add("شابک $it")
+        }
+        return chips
     }
 
     internal fun detailsRows(o: JSONObject): List<Pair<String, String>> {
@@ -362,12 +377,13 @@ object SamanplApi {
             out
         }
 
-    suspend fun detailsOf(recordNumber: Long, matId: Int, orgType: String): List<Pair<String, String>> =
+    suspend fun detailsOf(recordNumber: Long, matId: Int, orgType: String): BookDetails =
         memo("details:$recordNumber:$matId:$orgType", null) {
             val url = "$BASE/Search/FSearch/GetBookDetailsN/?recordNumber=$recordNumber" +
                     "&matId=$matId&OrgIDType=$orgType"
             val arr = jsonArray(postText(url, emptyBody))
-            if (arr.length() == 0) emptyList() else detailsRows(arr.getJSONObject(0))
+            if (arr.length() == 0) BookDetails(emptyList(), emptyList())
+            else arr.getJSONObject(0).let { BookDetails(detailsRows(it), detailsChips(it)) }
         }
 
     // ---------- لیست‌های کشویی (در طول نشست تغییر نمی‌کنند) ----------

@@ -22,6 +22,7 @@ import com.ketabjoo.app.model.Bookmark
 import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.DropdownItem
 import com.ketabjoo.app.model.Filters
+import com.ketabjoo.app.model.LibraryRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,7 +72,18 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var pageSize by mutableStateOf(10)
     var filters by mutableStateOf(Filters())
     var showFilters by mutableStateOf(false)
-    var selected by mutableStateOf<BookRow?>(null)
+
+    /** کتاب بازشده در شیت جزئیات؛ با بسته‌شدنش شیت کتابخانه هم بسته می‌شود */
+    private var openBook by mutableStateOf<BookRow?>(null)
+    var selected: BookRow?
+        get() = openBook
+        set(value) {
+            openBook = value
+            selectedLib = null
+        }
+
+    /** کتابخانه‌ای که شیت نسخه‌ها (سطح دوم جزئیات) برایش باز است */
+    var selectedLib by mutableStateOf<LibraryRef?>(null)
 
     /** به‌ازای هر شماره‌ی سند؛ با mutableStateMap تا تغییر شمار یک کارت فقط همان کارت را بازترسیم کند */
     val libCounts = mutableStateMapOf<Long, LibCount>()
@@ -371,6 +383,15 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     fun openDetails(row: BookRow) {
         selected = row
+    }
+
+    /** شیت نسخه‌های [lib] برای کتاب بازشده؛ روی شیت کتاب باز می‌شود */
+    fun openLibrary(lib: LibraryRef) {
+        selectedLib = lib
+    }
+
+    fun closeLibrary() {
+        selectedLib = null
     }
 
     fun closeDetails() {
