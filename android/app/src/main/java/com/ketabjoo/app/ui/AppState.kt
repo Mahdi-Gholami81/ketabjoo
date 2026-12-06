@@ -16,6 +16,7 @@ import com.ketabjoo.app.api.GithubUpdater
 import com.ketabjoo.app.api.SamanplApi
 import com.ketabjoo.app.data.LocalStore
 import com.ketabjoo.app.data.pushRecent
+import com.ketabjoo.app.data.showsRecentHistory
 import com.ketabjoo.app.data.suggestQueries
 import com.ketabjoo.app.data.toggleBookmark as toggleInList
 import com.ketabjoo.app.model.Bookmark
@@ -273,8 +274,9 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     // ---------- جستجوهای اخیر ----------
 
-    /** پیشنهادهای زیر کادر جستجو: وقتی خالی است ۵ جستجوی اخیر، وگرنه جستجوهایی که با تایپ شروع می‌شوند */
-    fun suggestions(): List<String> = suggestQueries(recentSearches, query)
+    /** پیشنهادهای زیر کادر جستجو: ۵ جستجوی اخیر، و وقتی متن تازه‌ای تایپ شده جستجوهایی که با آن شروع می‌شوند */
+    fun suggestions(): List<String> =
+        suggestQueries(recentSearches, if (showsRecentHistory(query, lastQuery)) "" else query)
 
     private fun recordSearch(query: String) {
         recentSearches = pushRecent(recentSearches, query)
@@ -379,6 +381,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         errorMsg = null
         page = 1
         lastQuery = ""
+        query = ""   // خانه: کادر خالی است و لمسش تاریخچه را نشان می‌دهد (آخرین جستجو اولِ همان فهرست است)
     }
 
     fun openDetails(row: BookRow) {

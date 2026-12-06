@@ -70,6 +70,16 @@ fun suggestQueries(history: List<String>, input: String, limit: Int = 5): List<S
     }.take(limit)
 }
 
+/**
+ * آیا تاریخچه‌ی کامل نشان داده شود یا تطبیق‌ها؟ کادر که خالی است تاریخچه می‌آید؛ درست بعد از جستجو هم
+ * همان متنی در کادر مانده که جستجو شده و لمس کادر باید کل تاریخچه را نشان بدهد، نه همان یک مورد.
+ */
+fun showsRecentHistory(input: String, lastQuery: String): Boolean {
+    val q = input.trim()
+    if (q.isEmpty()) return true
+    return lastQuery.isNotBlank() && normalizeQuery(q) == normalizeQuery(lastQuery)
+}
+
 /** نشان یک کتاب را روشن/خاموش می‌کند؛ کتاب تازه‌نشان‌شده به اول فهرست می‌رود */
 fun toggleBookmark(list: List<Bookmark>, book: BookRow, now: Long): List<Bookmark> =
     if (list.any { it.book.recordNumber == book.recordNumber }) {

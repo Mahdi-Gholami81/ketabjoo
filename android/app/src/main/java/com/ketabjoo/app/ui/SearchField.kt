@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ketabjoo.app.data.showsRecentHistory
 
 /**
  * کادر جستجوی مشترک خانه و نتایج: فوکوس، پیشنهادها، کلید جستجو و دکمه‌ی بازگشت را یک‌جا مدیریت می‌کند.
@@ -62,9 +63,9 @@ class SearchBox(
     val suggestions: List<String>
         get() = if (focused) state.suggestions() else emptyList()
 
-    /** کادر خالی است و تاریخچه (به‌جای تطبیق‌ها) نشان داده می‌شود */
+    /** تاریخچه (به‌جای تطبیق‌ها) نشان داده می‌شود: کادر خالی است یا هنوز همان متنِ آخرین جستجو در آن است */
     val showingRecent: Boolean
-        get() = state.query.isBlank()
+        get() = showsRecentHistory(state.query, state.lastQuery)
 
     fun dismiss() {
         focusManager.clearFocus()

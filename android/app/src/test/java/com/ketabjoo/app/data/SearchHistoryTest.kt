@@ -3,6 +3,7 @@ package com.ketabjoo.app.data
 import com.ketabjoo.app.model.Bookmark
 import com.ketabjoo.app.model.BookRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,6 +55,19 @@ class SearchHistoryTest {
         val history = (1..8).map { "$KETAB $it" }
 
         assertEquals(history.take(5), suggestQueries(history, "  "))
+    }
+
+    @Test
+    fun showsRecentHistory_whenBoxIsEmpty_orStillHoldsTheLastSearch() {
+        assertTrue(showsRecentHistory("", LES_MISERABLES_FA))
+        assertTrue(showsRecentHistory("  ", ""))
+
+        // درست بعد از جستجو همان متن در کادر مانده (حتی با ي عربی): لمس کادر تاریخچه را نشان می‌دهد
+        assertTrue(showsRecentHistory(" $LES_MISERABLES_AR ", LES_MISERABLES_FA))
+
+        // متن تازه‌ای تایپ شده، حتی اگر با جستجوی قبلی شروع شود → تطبیق‌ها
+        assertFalse(showsRecentHistory("$LES_MISERABLES_FA $VIKTOR", LES_MISERABLES_FA))
+        assertFalse(showsRecentHistory(HARRY_POTTER, ""))
     }
 
     @Test
