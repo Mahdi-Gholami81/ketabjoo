@@ -29,11 +29,16 @@
     heroFormSlot: $('heroFormSlot'), heroAdvSlot: $('heroAdvSlot'),
     drawer: $('drawer'),
     drawerClose: $('drawerClose'), drawerContent: $('drawerContent'),
+    btnSaved: $('btnSaved'), savedCount: $('savedCount'),
+    savedSection: $('savedSection'), savedInfo: $('savedInfo'),
+    savedCards: $('savedCards'), savedEmpty: $('savedEmpty'),
+    toast: $('toast'),
   };
 
   const state = {
+    view: 'home',          // 'home' | 'results' | 'saved'
     page: 1, pageSize: 10, total: 0, lastQuery: '',
-    loading: false, searchSeq: 0, searchMode: false,
+    loading: false, searchSeq: 0,
     selectedRec: null,
   };
 
@@ -79,10 +84,70 @@
     '<path fill="#4b3fd0" d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 4h5v8l-2.5-1.5L6 12z"/>' +
     '</svg>');
 
+  /* bookmark outline; filled by CSS when the book is saved */
+  const BM_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 3.5h12a.5.5 0 0 1 .5.5v16.3l-6.5-3.7a1 1 0 0 0-1 0L4.5 20.3V4a.5.5 0 0 1 .5-.5z"/></svg>';
+
   function coverStyle(title) {
     const hue = hashHue(title);
     const hue2 = (hue + 46) % 360;
     return `background-image:url('${COVER_PATTERN}'),linear-gradient(140deg,hsl(${hue} 62% 46%),hsl(${hue2} 58% 30%))`;
+  }
+
+  /* ---------- books saved on this device ---------- */
+  const LS_BOOKMARKS = 'kj_bookmarks_v1';
+
+  const readJson = (key, fallback) => {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch (_) { return fallback; }
+  };
+  const writeJson = (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* private mode or full storage */ }
+  };
+
+  /** newest first */
+  let bookmarks = readJson(LS_BOOKMARKS, []).filter((b) => b && b.r);
+  const isSaved = (rec) => bookmarks.some((b) => String(b.r) === String(rec));
+  const savedRow = (b) => ({
+    RecordNumber: b.r, MaterialID: b.m, Titles: b.t, Creators: b.c, publishercname: b.p, translators: b.tr,
+  });
+
+  /** saves or unsaves; returns the removed bookmark when it was a removal */
+  function toggleBookmark(row) {
+    const rec = String(row.RecordNumber);
+    const i = bookmarks.findIndex((b) => String(b.r) === rec);
+    if (i >= 0) {
+      const [removed] = bookmarks.splice(i, 1);
+      writeJson(LS_BOOKMARKS, bookmarks);
+      syncSaveButtons();
+      return removed;
+    }
+    bookmarks.unshift({
+      r: row.RecordNumber, m: row.MaterialID,
+      t: clean(row.Titles), c: clean(row.Creators).replace(/^اثر\s+/, ''),
+      p: clean(row.publishercname), tr: clean(row.translators), at: Date.now(),
+    });
+    writeJson(LS_BOOKMARKS, bookmarks);
+    syncSaveButtons();
+    return null;
+  }
+
+  function restoreBookmark(b) {
+    if (!b || isSaved(b.r)) return;
+    bookmarks.push(b);
+    bookmarks.sort((x, y) => y.at - x.at);
+    writeJson(LS_BOOKMARKS, bookmarks);
+    syncSaveButtons();
+  }
+
+  /* ---------- short message at the bottom of the page ---------- */
+  let toastTimer = null;
+  function toast(message, actionLabel, action) {
+    els.toast.innerHTML = `<span>${esc(message)}</span>` +
+      (actionLabel ? `<button type="button" class="toast-action">${esc(actionLabel)}</button>` : '');
+    els.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove('show'), 4500);
+    const btn = els.toast.querySelector('.toast-action');
+    if (btn) btn.addEventListener('click', () => { els.toast.classList.remove('show'); action(); }, { once: true });
   }
 
   /* ---------- advanced panel ---------- */
@@ -94,27 +159,28 @@
   }
   els.btnAdvanced.addEventListener('click', () => setAdvanced(!els.advancedPanel.classList.contains('open')));
 
-  /* ---------- home / search mode (search box travels to the header) ---------- */
-  function enterSearchMode() {
-    if (state.searchMode) return;
-    state.searchMode = true;
+  /* ---------- views: outside home the search box lives in the header ---------- */
+  function mountSearchInHeader() {
+    if (document.body.classList.contains('search-mode')) return;
     document.body.classList.add('search-mode');
     els.topbarSearch.appendChild(els.form);
     els.topbarSearch.appendChild(els.btnAdvanced);
     els.topbarSearch.appendChild(els.advancedPanel);
   }
 
-  function exitSearchMode() {
+  function showHome() {
     closeDrawer();
-    state.searchMode = false;
     state.searchSeq++;            // cancel in-flight work
+    state.view = 'home';
     document.body.classList.remove('search-mode');
     els.heroFormSlot.appendChild(els.form);
     els.heroAdvSlot.appendChild(els.btnAdvanced);
     els.hero.appendChild(els.advancedPanel);
     els.resultsSection.classList.add('hidden');
+    els.savedSection.classList.add('hidden');
     els.cards.innerHTML = '';
     recCache.clear();
+    currentRows = [];
     state.selectedRec = null;
     els.hero.classList.remove('compact');
     els.resultsInfo.textContent = '…';
@@ -123,7 +189,22 @@
     setTimeout(() => els.query.focus(), 350);
   }
 
-  els.brandBtn.addEventListener('click', exitSearchMode);
+  function showSaved() {
+    if (state.view === 'saved') return;
+    state.searchSeq++;
+    state.view = 'saved';
+    setLoading(false);
+    mountSearchInHeader();
+    closeDrawer();
+    els.resultsSection.classList.add('hidden');
+    renderSaved();
+    els.savedSection.classList.remove('hidden');
+    setAdvanced(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  els.brandBtn.addEventListener('click', showHome);
+  els.btnSaved.addEventListener('click', showSaved);
 
   /* ---------- cascading selects ---------- */
   async function loadOstans(preferred = DEFAULTS.ostan) {
@@ -172,12 +253,14 @@
     const title = clean(row.Titles) || 'بدون عنوان';
     const creator = clean(row.Creators).replace(/^اثر\s+/, '') || '—';
     const pub = clean(row.publishercname) || '—';
-    const recNo = fa(row.RecordNumber ?? '—');
+    const rec = String(row.RecordNumber ?? '');
+    const recNo = fa(rec || '—');
     const letter = esc([...title][0] || '📖');
     const icon = esc(materialIconUrl(row.MaterialID));
     const delay = Math.min(i * 55, 500);
     return `
-      <article class="card" data-rec="${esc(row.RecordNumber)}" style="animation-delay:${delay}ms" tabindex="0" role="button" aria-label="جزئیات ${esc(title)}">
+      <article class="card" data-rec="${esc(rec)}" style="animation-delay:${delay}ms" tabindex="0" role="button" aria-label="جزئیات ${esc(title)}">
+        <button type="button" class="bm-btn" data-bm="${esc(rec)}" aria-pressed="false" aria-label="ذخیره‌ی این کتاب" title="ذخیره">${BM_ICON}</button>
         <div class="cover" style="${coverStyle(title)}">
           <span class="cover-letter">${letter}</span>
           <img class="cover-img" alt="جلد کتاب" src="${esc(coverUrl(row.RecordNumber))}">
@@ -192,39 +275,43 @@
             ${row.translators && clean(row.translators) ? `<span class="tag neutral">مترجم: ${esc(clean(row.translators))}</span>` : ''}
           </div>
           <div class="libs-cta">
-            <button type="button" class="libs-toggle" data-libs-toggle>
+            <span class="libs-toggle">
               <span class="libs-toggle-label">در حال دریافت کتابخانه‌ها…</span>
               <span class="spinner hidden" aria-hidden="true"></span>
-            </button>
+            </span>
           </div>
         </div>
       </article>`;
   }
 
-  function renderRows(rows) {
-    els.cards.innerHTML = rows.map(cardHtml).join('');
+  /** fills a card grid and wires what the cards need (fallbacks, library counts, save state) */
+  function paintCards(container, rows) {
+    container.innerHTML = rows.map(cardHtml).join('');
     /* graceful fallbacks: broken real cover → generated cover, broken icon → built-in glyph.
        once a real cover loads, the generated letter underneath is hidden */
-    for (const img of els.cards.querySelectorAll('img.cover-img')) {
+    for (const img of container.querySelectorAll('img.cover-img')) {
       const cover = img.closest('.cover');
       img.addEventListener('load', () => cover && cover.classList.add('has-img'), { once: true });
       img.addEventListener('error', () => img.remove(), { once: true });
       if (img.complete && img.naturalWidth > 0 && cover) cover.classList.add('has-img');
     }
-    for (const img of els.cards.querySelectorAll('img.mat-icon')) {
+    for (const img of container.querySelectorAll('img.mat-icon')) {
       img.addEventListener('error', () => {
         if (img.dataset.fallback) { img.style.display = 'none'; return; }
         img.dataset.fallback = '1';
         img.src = FALLBACK_ICON;
       }, { once: true });
     }
-    /* eagerly fetch library counts for the buttons */
-    for (const card of els.cards.querySelectorAll('.card[data-rec]')) {
+    /* fetch library counts for the badges */
+    for (const card of container.querySelectorAll('.card[data-rec]')) {
       const rec = card.dataset.rec;
       if (!recCache.has(rec)) recCache.set(rec, { libs: null, copies: new Map() });
       fetchLibCount(card, rec);
     }
+    syncSaveButtons();
   }
+
+  const renderRows = (rows) => paintCards(els.cards, rows);
 
   async function fetchLibCount(card, rec) {
     const btnLabel = card.querySelector('.libs-toggle-label');
@@ -247,6 +334,29 @@
       ? `موجود در ${fa(n)} کتابخانه`
       : 'در کتابخانه‌ها موجود نیست';
     card.classList.toggle('zero-libs', n === 0);
+  }
+
+  /* ---------- save buttons everywhere follow the bookmark list ---------- */
+  function syncSaveButtons() {
+    const n = bookmarks.length;
+    els.savedCount.textContent = fa(n);
+    els.savedCount.classList.toggle('hidden', n === 0);
+    els.btnSaved.setAttribute('aria-label', n ? `ذخیره‌شده‌ها، ${fa(n)} کتاب` : 'ذخیره‌شده‌ها');
+    for (const btn of document.querySelectorAll('[data-bm]')) {
+      const on = isSaved(btn.dataset.bm);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      const label = btn.querySelector('.bm-label');
+      if (label) label.textContent = on ? 'ذخیره شد' : 'ذخیره';
+    }
+    if (state.view === 'saved') renderSaved();
+  }
+
+  function renderSaved() {
+    currentRows = bookmarks.map(savedRow);
+    els.savedInfo.innerHTML = `${fa(currentRows.length)} کتاب ذخیره‌شده`;
+    els.savedEmpty.classList.toggle('hidden', currentRows.length > 0);
+    paintCards(els.savedCards, currentRows);
   }
 
   /* ---------- details drawer (slides from the left) ---------- */
@@ -293,6 +403,7 @@
             <span class="tag">${esc(matName)}</span>
             <span class="tag neutral">شماره‌ی سند: ${recNo}</span>
           </div>
+          <button type="button" class="bm-toggle" data-bm="${esc(row.RecordNumber)}" aria-pressed="false">${BM_ICON}<span class="bm-label">ذخیره</span></button>
         </div>
       </div>
       <div class="d-rows" data-details>
@@ -358,7 +469,7 @@
     if (!row) return;
 
     /* selection ring moves to the clicked card */
-    for (const c of els.cards.querySelectorAll('.card.selected')) c.classList.remove('selected');
+    for (const c of document.querySelectorAll('.card.selected')) c.classList.remove('selected');
     card.classList.add('selected');
 
     const wasOpen = els.drawer.classList.contains('open');
@@ -380,6 +491,7 @@
     }
 
     els.drawerContent.innerHTML = drawerHtml(row, null);
+    syncSaveButtons();
     els.drawerContent.classList.remove('swap-out');
     els.drawerContent.scrollTop = 0;
 
@@ -419,19 +531,34 @@
     els.drawer.classList.remove('open');
     els.drawer.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('drawer-open');
-    for (const c of els.cards.querySelectorAll('.card.selected')) c.classList.remove('selected');
+    for (const c of document.querySelectorAll('.card.selected')) c.classList.remove('selected');
     state.selectedRec = null;
   }
 
-  els.cards.addEventListener('click', (e) => {
-    const card = e.target.closest('.card[data-rec]');
-    if (card) { openDrawer(card); return; }
-  });
-  els.cards.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const card = e.target.closest('.card[data-rec]');
-    if (card) { e.preventDefault(); openDrawer(card); }
-  });
+  for (const list of [els.cards, els.savedCards]) {
+    list.addEventListener('click', (e) => {
+      const card = e.target.closest('.card[data-rec]');
+      if (card) { openDrawer(card); return; }
+    });
+    list.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('.card[data-rec]');
+      if (card) { e.preventDefault(); openDrawer(card); }
+    });
+  }
+
+  /* bookmark buttons: handled in the capture phase so the click never reaches the card behind them */
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-bm]');
+    if (!btn) return;
+    const row = currentRows.find(r => String(r.RecordNumber) === String(btn.dataset.bm));
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const removed = toggleBookmark(row);
+    if (removed) toast(`«${clean(row.Titles) || 'این کتاب'}» از ذخیره‌شده‌ها برداشته شد`, 'واگردانی', () => restoreBookmark(removed));
+    else toast('ذخیره شد');
+  }, true);
 
   els.drawerContent.addEventListener('click', async (e) => {
     const chip = e.target.closest('.lib-chip[data-org]');
@@ -531,10 +658,12 @@
     state.pageSize = parseInt(els.pageSize.value, 10);
     state.lastQuery = query;
 
-    enterSearchMode();        /* the search box moves into the sticky header */
+    state.view = 'results';
+    mountSearchInHeader();     /* the search box moves into the sticky header */
     closeDrawer();
     setLoading(true);
     els.resultsSection.classList.remove('hidden');
+    els.savedSection.classList.add('hidden');
     els.emptyState.classList.add('hidden');
     els.errorState.classList.add('hidden');
     els.pager.classList.add('hidden');
@@ -572,6 +701,7 @@
 
   /* ---------- init ---------- */
   (async function init() {
+    syncSaveButtons();
     const mode = await initApi();
     els.modeBadge.textContent = mode === 'helper'
       ? 'اجرای محلی فعال'

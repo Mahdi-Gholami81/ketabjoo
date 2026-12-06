@@ -198,6 +198,7 @@ body.search-mode main { padding-top: 20px; }
 .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 
 .card {
+  position: relative;
   display: flex; gap: 14px;
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 14px;
@@ -463,4 +464,77 @@ body.drawer-open main {
 @media (max-width: 640px) {
   /* on small screens the drawer overlays instead of squeezing the grid */
   body.drawer-open main { margin-left: 0; }
+}
+
+/* ---------- bookmark (saved books) ---------- */
+.bm-btn {
+  position: absolute; top: 10px; inset-inline-end: 8px;
+  width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink-soft); cursor: pointer;
+  display: grid; place-items: center;
+  transition: color .15s ease, background .15s ease, transform .12s ease;
+}
+.bm-btn:hover { background: var(--brand-soft); color: var(--brand); }
+.bm-btn:active { transform: scale(.88); }
+.bm-btn svg path, .bm-toggle svg path, .saved-btn svg path {
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round;
+}
+.bm-btn.on { color: var(--brand); }
+.bm-btn.on svg path { fill: currentColor; }
+/* room for the bookmark button next to the title */
+.card-title { padding-inline-end: 30px; }
+
+.bm-toggle {
+  align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 6px;
+  font: inherit; font-size: 12px; font-weight: 800;
+  color: var(--brand); background: transparent;
+  border: 1.5px solid var(--brand); border-radius: 999px;
+  padding: 4px 12px; cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.bm-toggle:hover { background: var(--brand-soft); }
+.bm-toggle.on { background: var(--brand); color: #fff; }
+.bm-toggle.on svg path { fill: currentColor; }
+
+.saved-btn {
+  position: relative; flex: 0 0 auto;
+  width: 40px; height: 40px; border: 0; border-radius: 12px;
+  background: transparent; color: var(--ink-soft); cursor: pointer;
+  display: grid; place-items: center;
+  transition: color .15s ease, background .15s ease;
+}
+.saved-btn:hover { color: var(--brand); background: var(--brand-soft); }
+.saved-count {
+  position: absolute; top: 2px; inset-inline-end: 0;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--brand); color: #fff;
+  font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
+}
+
+/* ---------- toast ---------- */
+.toast {
+  position: fixed; bottom: 22px; left: 50%; z-index: 90;
+  transform: translate(-50%, 14px); opacity: 0; pointer-events: none;
+  display: flex; align-items: center; gap: 14px;
+  max-width: min(92vw, 480px);
+  background: var(--ink); color: var(--bg);
+  padding: 10px 18px; border-radius: 999px;
+  box-shadow: var(--shadow-2); font-size: 13.5px;
+  transition: opacity .2s ease, transform .2s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.toast-action {
+  flex: 0 0 auto; font: inherit; font-weight: 800;
+  border: 0; background: transparent; color: #b9b0ff; cursor: pointer;
+}
+.toast-action:hover { text-decoration: underline; }
+@media (prefers-color-scheme: dark) {
+  .toast-action { color: var(--brand); }
+}
+
+.state-icon {
+  width: 66px; height: 66px; margin: 0 auto 12px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand);
 }
