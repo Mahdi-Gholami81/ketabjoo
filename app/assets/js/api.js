@@ -29,6 +29,46 @@ function ensureReady() {
 
 const url = (path) => KJ.base + path;
 
+/* ---------- request helpers ---------- */
+
+/* The catalog slows down under many parallel requests. Requests that are made per item
+   (libraries of a record, copies in a library) go through this limiter: at most 3 in flight. */
+function createLimiter(limit) {
+  let active = 0;
+  const waiting = [];
+  const pump = () => {
+    if (active >= limit) return;
+    const next = waiting.shift();
+    if (!next) return;
+    active++;
+    next().then(done, done);
+  };
+  const done = () => { active--; pump(); };
+  return (task) => new Promise((resolve, reject) => {
+    waiting.push(() => task().then(resolve, reject));
+    pump();
+  });
+}
+const limited = createLimiter(3);
+
+/* Availability data (libraries, copies) is requested from several places at once — the card
+   badge, the book drawer, the library pane. Identical in-flight requests are joined and the
+   answer is reused for a few minutes. A failed request is not cached, so a retry really retries. */
+const VOLATILE_TTL = 3 * 60 * 1000;
+const STATIC_TTL = 24 * 60 * 60 * 1000;
+const memCache = new Map();   // key → { t, promise }
+
+function memo(key, ttl, produce) {
+  const hit = memCache.get(key);
+  if (hit && Date.now() - hit.t < ttl) return hit.promise;
+  const entry = { t: Date.now(), promise: null };
+  entry.promise = produce().catch((err) => { memCache.delete(key); throw err; });
+  memCache.set(key, entry);
+  return entry.promise;
+}
+
+/* ---------- dropdown metadata cache ---------- */
+
 const META_CACHE_TTL = 24 * 60 * 60 * 1000;
 const metaMemo = new Map();
 
@@ -48,7 +88,8 @@ async function getMeta(path, { qs = '', name = path, cached = true } = {}) {
     } catch (_) { /* ignore cache errors */ }
   }
   const sep = path.includes('?') ? '&' : '?';
-  const data = await getJson(path + sep + qs);
+  const full = path + sep + qs;
+  const data = await memo('get:' + full, META_CACHE_TTL, () => getJson(full));
   if (cached) {
     metaMemo.set(key, data);
     try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v: data })); } catch (_) {}
@@ -71,7 +112,7 @@ async function getJson(path) {
   return cleanJson(await r.text());
 }
 
-async function postForm(path, body) {
+async function postForm(path, body, signal) {
   await ensureReady();
   const r = await fetch(url(path), {
     method: 'POST',
@@ -81,6 +122,7 @@ async function postForm(path, body) {
       'Accept': 'application/json, text/javascript, */*; q=0.01',
     },
     body,
+    signal,
   });
   return r;
 }
@@ -155,20 +197,23 @@ function buildGridBody(draw, start, length) {
   return p.toString();
 }
 
-async function search({ filters, page = 1, pageSize = 10 }) {
+/* `signal` lets a superseded search be cut off at the network level */
+async function search({ filters, page = 1, pageSize = 10, signal }) {
   /* 1) submit criteria (server stores them in the session; response body is intentionally empty) */
-  await postForm('ProfessionalSearch/Index', buildCriteria(filters));
+  await postForm('ProfessionalSearch/Index', buildCriteria(filters), signal);
 
   /* 2) fetch the paged result grid */
   const start = (page - 1) * pageSize;
-  let res = await postForm('ProfessionalSearch/ProSearchGrid', buildGridBody(1, start, pageSize));
+  const fetchGrid = () => postForm('ProfessionalSearch/ProSearchGrid', buildGridBody(1, start, pageSize), signal);
+  let res = await fetchGrid();
   if (!res.ok) throw new Error('HTTP ' + res.status + ' on ProSearchGrid');
   let j = cleanJson(await res.text());
 
   /* session occasionally settles one beat later — one gentle retry on a truly empty first page */
   if (j && (j.recordsTotal ?? 0) === 0 && page === 1) {
     await new Promise(r => setTimeout(r, 900));
-    res = await postForm('ProfessionalSearch/ProSearchGrid', buildGridBody(1, start, pageSize));
+    res = await fetchGrid();
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' on ProSearchGrid');
     j = cleanJson(await res.text());
   }
 
@@ -182,15 +227,17 @@ async function search({ filters, page = 1, pageSize = 10 }) {
 /* ---------- libraries holding a record ---------- */
 
 async function librariesOf(recordNumber, ostan, city) {
-  const path = 'LSearch/LSearch/Libs_Show/?recordnumber=' + encodeURIComponent(recordNumber) +
-               '&OrgIdOstan=' + encodeURIComponent(ostan) +
-               '&OrgIdShahr=' + encodeURIComponent(city);
-  const r = await postForm(path, '{}');
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' on Libs_Show');
-  const data = cleanJson(await r.text());
-  return Array.isArray(data)
-    ? data.filter(x => x.BarcodeLetter !== '-1').map(x => ({ orgId: String(x.OrgId), name: x.OrgName }))
-    : [];
+  const key = 'libs:' + recordNumber + ':' + ostan + ':' + city;
+  return memo(key, VOLATILE_TTL, () => limited(async () => {
+    const path = 'LSearch/LSearch/Libs_Show/?recordnumber=' + encodeURIComponent(recordNumber) +
+                 '&OrgIdOstan=' + encodeURIComponent(ostan) +
+                 '&OrgIdShahr=' + encodeURIComponent(city);
+    const r = await postForm(path, '{}');
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' on Libs_Show');
+    const data = cleanJson(await r.text());
+    if (!Array.isArray(data)) return [];
+    return data.filter(x => x.BarcodeLetter !== '-1').map(x => ({ orgId: String(x.OrgId), name: x.OrgName }));
+  }));
 }
 
 /* ---------- copies (نسخه‌ها) of a record inside one library ---------- */
@@ -199,24 +246,33 @@ async function librariesOf(recordNumber, ostan, city) {
    green = موجود با اجازه‌ی امانت، pink = فاقد اجازه‌ی امانت، blue = مفقود یا وجین‌شده */
 const GONE_COPY_CODES = new Set([2, 8, 19, 20, 21, 22, 23]);
 
-async function copiesOf(recordNumber, orgId) {
-  const path = 'LSearch/LSearch/GetSectionsLib/?recordNumber=' + encodeURIComponent(recordNumber) +
-               '&OrgId=' + encodeURIComponent(orgId);
-  const r = await postForm(path, '{}');
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' on GetSectionsLib');
-  const data = cleanJson(await r.text());
-  if (!Array.isArray(data)) return [];
-  return data.map(c => ({
+function parseCopy(c) {
+  const gone = GONE_COPY_CODES.has(c.VaziatNoskhe);
+  return {
     section: c.SectionName || '',
+    shelf: c.ShelfNumber || '',
     barcode: c.Barcode || '',
     regNo: c.ShomareSabt || '',
     ctrlNo: c.ShomareKaterD || '',
     volume: c.ShomareJeldNoskhe || '',
     copyNo: c.ShomareNoskhe || '',
     rade: [c.RadeAsliD, c.RadeFareiD].filter(Boolean).join('/'),
-    status: GONE_COPY_CODES.has(c.VaziatNoskhe)
+    reservable: c.EjazeReserv === true && !gone,
+    status: gone
       ? { label: 'مفقود یا وجین‌شده', cls: 'st-gone' }
       : (c.EjazeAmanat ? { label: 'موجود و امانت‌پذیر', cls: 'st-ok' } : { label: 'فاقد اجازه‌ی امانت', cls: 'st-ref' }),
+  };
+}
+
+async function copiesOf(recordNumber, orgId) {
+  const key = 'copies:' + recordNumber + ':' + orgId;
+  return memo(key, VOLATILE_TTL, () => limited(async () => {
+    const path = 'LSearch/LSearch/GetSectionsLib/?recordNumber=' + encodeURIComponent(recordNumber) +
+                 '&OrgId=' + encodeURIComponent(orgId);
+    const r = await postForm(path, '{}');
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' on GetSectionsLib');
+    const data = cleanJson(await r.text());
+    return Array.isArray(data) ? data.map(parseCopy) : [];
   }));
 }
 
@@ -237,11 +293,14 @@ function coverUrl(recordNumber) {
 /* ---------- full bibliographic details ---------- */
 
 async function detailsOf(recordNumber, matId, orgType) {
-  const path = 'Search/FSearch/GetBookDetailsN/?recordNumber=' + encodeURIComponent(recordNumber) +
-               '&matId=' + encodeURIComponent(matId ?? '') +
-               '&OrgIDType=' + encodeURIComponent(orgType ?? '');
-  const r = await postForm(path, '{}');
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' on GetBookDetailsN');
-  const data = cleanJson(await r.text());
-  return Array.isArray(data) && data.length ? data[0] : null;
+  const key = 'details:' + recordNumber + ':' + matId + ':' + orgType;
+  return memo(key, STATIC_TTL, async () => {
+    const path = 'Search/FSearch/GetBookDetailsN/?recordNumber=' + encodeURIComponent(recordNumber) +
+                 '&matId=' + encodeURIComponent(matId ?? '') +
+                 '&OrgIDType=' + encodeURIComponent(orgType ?? '');
+    const r = await postForm(path, '{}');
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' on GetBookDetailsN');
+    const data = cleanJson(await r.text());
+    return Array.isArray(data) && data.length ? data[0] : null;
+  });
 }

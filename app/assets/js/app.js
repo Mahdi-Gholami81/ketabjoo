@@ -38,7 +38,7 @@
   const state = {
     view: 'home',          // 'home' | 'results' | 'saved'
     page: 1, pageSize: 10, total: 0, lastQuery: '',
-    loading: false, searchSeq: 0,
+    loading: false, searchSeq: 0, abort: null,
     selectedRec: null,
   };
 
@@ -302,6 +302,8 @@
   function showHome() {
     closeDrawer();
     state.searchSeq++;            // cancel in-flight work
+    if (state.abort) state.abort.abort();
+    if (countObserver) countObserver.disconnect();
     state.view = 'home';
     document.body.classList.remove('search-mode');
     els.heroFormSlot.appendChild(els.searchWrap);
@@ -435,14 +437,28 @@
         img.src = FALLBACK_ICON;
       }, { once: true });
     }
-    /* fetch library counts for the badges */
+    /* library counts only for cards that are (about to be) on screen */
     for (const card of container.querySelectorAll('.card[data-rec]')) {
       const rec = card.dataset.rec;
       if (!recCache.has(rec)) recCache.set(rec, { libs: null, copies: new Map() });
-      fetchLibCount(card, rec);
+      const cached = recCache.get(rec).libs;
+      if (cached) { setLibCountLabel(card, cached.length); continue; }
+      if (countObserver) countObserver.observe(card); else fetchLibCount(card, rec);
     }
     syncSaveButtons();
   }
+
+  /* With a page size of 100 the old code fired 100 library requests at once. Cards now ask for
+     their count when they scroll near the viewport, and the API layer keeps only 3 in flight. */
+  const countObserver = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          countObserver.unobserve(en.target);
+          fetchLibCount(en.target, en.target.dataset.rec);
+        }
+      }, { rootMargin: '300px' })
+    : null;
 
   const renderRows = (rows) => paintCards(els.cards, rows);
 
@@ -787,6 +803,8 @@
     const query = clean(els.query.value);
     if (!query) { els.query.focus(); return; }
     const seq = ++state.searchSeq;
+    if (state.abort) state.abort.abort();   // the previous search is no longer wanted
+    state.abort = new AbortController();
     state.page = page;
     state.pageSize = parseInt(els.pageSize.value, 10);
     state.lastQuery = query;
@@ -806,7 +824,7 @@
 
     try {
       const { total, rows } = await search({
-        filters: currentFilters(query), page, pageSize: state.pageSize,
+        filters: currentFilters(query), page, pageSize: state.pageSize, signal: state.abort.signal,
       });
       if (seq !== state.searchSeq) return;
 
