@@ -18,7 +18,7 @@
   const $ = (id) => document.getElementById(id);
   const els = {
     modeBadge: $('modeBadge'), hero: $('hero'), form: $('searchForm'),
-    query: $('queryInput'), btnSearch: $('btnSearch'),
+    searchWrap: $('searchWrap'), suggest: $('suggest'), query: $('queryInput'), btnSearch: $('btnSearch'),
     btnAdvanced: $('btnAdvanced'), advancedPanel: $('advancedPanel'),
     fOrgType: $('fOrgType'), fOstan: $('fOstan'), fCity: $('fCity'), fLib: $('fLib'),
     fLang: $('fLang'), fMat: $('fMat'), fField: $('fField'), fMatch: $('fMatch'), fOrder: $('fOrder'),
@@ -138,6 +138,137 @@
     syncSaveButtons();
   }
 
+  /* ---------- recent searches on this device (same folding rules as the Android app) ---------- */
+  const LS_RECENT = 'kj_recent_v1';
+  const RECENT_MAX = 20;
+  const RECENT_SHOW = 5;
+  let recent = readJson(LS_RECENT, []).filter((q) => typeof q === 'string' && q.trim());
+  const saveRecent = () => writeJson(LS_RECENT, recent);
+
+  /** folds Arabic/Persian letter variants, digit forms, alef variants, invisible characters and extra spaces */
+  function normalizeQuery(text) {
+    let out = '';
+    for (const ch of text) {
+      const code = ch.codePointAt(0);
+      if (ch === '\u064A') out += '\u06CC';                                        // ي → ی
+      else if (ch === '\u0643') out += '\u06A9';                                   // ك → ک
+      else if (ch === '\u0622' || ch === '\u0623' || ch === '\u0625') out += '\u0627';   // آ أ إ → ا
+      else if (code >= 0x06F0 && code <= 0x06F9) out += String(code - 0x06F0);      // ۰–۹
+      else if (code >= 0x0660 && code <= 0x0669) out += String(code - 0x0660);      // ٠–٩
+      else if (code === 0x200C || (code >= 0x200D && code <= 0x200F) ||
+               (code >= 0x202A && code <= 0x202E) || (code >= 0x2066 && code <= 0x2069)) continue;
+      else out += /\s/.test(ch) ? ' ' : ch.toLowerCase();
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  /** new query goes to the top; a repeat moves instead of duplicating */
+  function pushRecent(query) {
+    const q = clean(query);
+    if (!q) return;
+    const key = normalizeQuery(q);
+    recent = [q, ...recent.filter((it) => normalizeQuery(it) !== key)].slice(0, RECENT_MAX);
+    saveRecent();
+  }
+
+  /** previous queries whose words start with the typed words; the first word also matches without spaces */
+  function suggestQueries(input, limit = RECENT_SHOW) {
+    const q = normalizeQuery(input);
+    if (!q) return recent.slice(0, limit);
+    const terms = q.split(' ').filter(Boolean);
+    return recent.filter((item) => {
+      const words = normalizeQuery(item).split(' ');
+      return terms.some((t) => words.some((w) => w.startsWith(t)) || words.join('').startsWith(t));
+    }).slice(0, limit);
+  }
+
+  /* ---------- suggestions dropdown under the search box ---------- */
+  const CLOCK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.95 8.95 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8z"/></svg>';
+  const CLOSE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>';
+  let suggestItems = [];     // queries currently listed
+  let suggestActive = -1;    // keyboard cursor
+
+  function hideSuggestions() {
+    els.suggest.classList.add('hidden');
+    els.suggest.innerHTML = '';
+    suggestItems = [];
+    suggestActive = -1;
+  }
+
+  function renderSuggestions() {
+    const query = clean(els.query.value);
+    const items = suggestQueries(query);
+    suggestItems = items;
+    suggestActive = -1;
+    if (!items.length || document.activeElement !== els.query) { hideSuggestions(); return; }
+    const recentMode = !query;   // empty box: history with a remove button per row
+    els.suggest.innerHTML = (recentMode ? `
+      <div class="suggest-head">
+        <span class="suggest-title">جستجوهای اخیر</span>
+        <button type="button" class="suggest-clear">پاک کردن</button>
+      </div>` : '') +
+      items.map((it, i) => `
+      <button type="button" class="suggest-item" role="option" data-i="${i}" aria-selected="false">
+        ${CLOCK_ICON}<span>${esc(it)}</span>
+        ${recentMode ? `<span class="suggest-remove" role="button" title="حذف از تاریخچه" data-remove="${i}">${CLOSE_ICON}</span>` : ''}
+      </button>`).join('');
+    els.suggest.classList.remove('hidden');
+  }
+
+  function pickSuggestion(q) {
+    els.query.value = q;
+    els.query.blur();
+    hideSuggestions();
+    runSearch(1);
+  }
+
+  function moveSuggest(dir) {
+    const nodes = els.suggest.querySelectorAll('.suggest-item');
+    if (!nodes.length) return;
+    suggestActive = (suggestActive + dir + nodes.length) % nodes.length;
+    nodes.forEach((n, i) => {
+      n.classList.toggle('active', i === suggestActive);
+      n.setAttribute('aria-selected', String(i === suggestActive));
+    });
+    nodes[suggestActive].scrollIntoView({ block: 'nearest' });
+  }
+
+  /** focus without popping the suggestions (programmatic focus on load / back on home) */
+  function focusQuery() {
+    els.query.focus();
+    hideSuggestions();
+  }
+
+  els.query.addEventListener('focus', () => { setAdvanced(false); renderSuggestions(); });
+  els.query.addEventListener('input', renderSuggestions);
+  els.query.addEventListener('keydown', (e) => {
+    if (els.suggest.classList.contains('hidden')) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(-1); }
+    else if (e.key === 'Enter') {
+      if (suggestActive >= 0) { e.preventDefault(); pickSuggestion(suggestItems[suggestActive]); }
+    } else if (e.key === 'Escape') { e.preventDefault(); hideSuggestions(); }
+  });
+  els.query.addEventListener('blur', () => setTimeout(() => {
+    // a click on a suggestion lands right after blur; only hide if the focus really left
+    if (document.activeElement !== els.query) hideSuggestions();
+  }, 120));
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.search-wrap')) hideSuggestions();
+  });
+  els.suggest.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-remove]');
+    if (rm) {
+      recent.splice(+rm.dataset.remove, 1);
+      saveRecent();
+      renderSuggestions();
+      return;
+    }
+    if (e.target.closest('.suggest-clear')) { recent = []; saveRecent(); hideSuggestions(); return; }
+    const item = e.target.closest('.suggest-item');
+    if (item) pickSuggestion(suggestItems[+item.dataset.i]);
+  });
+
   /* ---------- short message at the bottom of the page ---------- */
   let toastTimer = null;
   function toast(message, actionLabel, action) {
@@ -163,7 +294,7 @@
   function mountSearchInHeader() {
     if (document.body.classList.contains('search-mode')) return;
     document.body.classList.add('search-mode');
-    els.topbarSearch.appendChild(els.form);
+    els.topbarSearch.appendChild(els.searchWrap);
     els.topbarSearch.appendChild(els.btnAdvanced);
     els.topbarSearch.appendChild(els.advancedPanel);
   }
@@ -173,7 +304,7 @@
     state.searchSeq++;            // cancel in-flight work
     state.view = 'home';
     document.body.classList.remove('search-mode');
-    els.heroFormSlot.appendChild(els.form);
+    els.heroFormSlot.appendChild(els.searchWrap);
     els.heroAdvSlot.appendChild(els.btnAdvanced);
     els.hero.appendChild(els.advancedPanel);
     els.resultsSection.classList.add('hidden');
@@ -185,8 +316,9 @@
     els.hero.classList.remove('compact');
     els.resultsInfo.textContent = '…';
     setAdvanced(false);
+    hideSuggestions();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    setTimeout(() => els.query.focus(), 350);
+    setTimeout(focusQuery, 350);
   }
 
   function showSaved() {
@@ -194,6 +326,7 @@
     state.searchSeq++;
     state.view = 'saved';
     setLoading(false);
+    hideSuggestions();
     mountSearchInHeader();
     closeDrawer();
     els.resultsSection.classList.add('hidden');
@@ -660,6 +793,7 @@
 
     state.view = 'results';
     mountSearchInHeader();     /* the search box moves into the sticky header */
+    hideSuggestions();
     closeDrawer();
     setLoading(true);
     els.resultsSection.classList.remove('hidden');
@@ -678,6 +812,7 @@
 
       currentRows = rows;
       state.total = total;
+      if (page === 1) pushRecent(query);   // only a search that got an answer, not paging
       if (!rows.length) { currentRows = []; showState('empty'); return; }
 
       els.resultsInfo.innerHTML = `${fa(total)} نتیجه برای <mark>«${esc(query)}»</mark>`;
@@ -725,6 +860,6 @@
       await loadFields();
     } catch (err) { console.warn('meta load failed', err); }
 
-    els.query.focus();
+    focusQuery();
   })();
 })();

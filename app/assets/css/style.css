@@ -79,10 +79,8 @@ main {
 /* ---------- search mode: search box lives in the header ---------- */
 body.search-mode .hero { display: none; }
 body.search-mode .mode-badge { display: none; }
-body.search-mode .searchbar {
-  max-width: 560px; margin: 0; padding: 5px 6px;
-  border-radius: 14px; box-shadow: none;
-}
+body.search-mode .search-wrap { flex: 1 1 280px; max-width: 560px; margin: 0; min-width: 0; }
+body.search-mode .searchbar { padding: 5px 6px; border-radius: 14px; box-shadow: none; }
 body.search-mode .searchbar input { font-size: 15px; padding: 7px 12px; }
 body.search-mode .btn-search { padding: 8px 18px; font-size: 14px; }
 body.search-mode .adv-toggle { margin-top: 0; padding: 8px 12px; font-size: 12.5px; white-space: nowrap; }
@@ -97,8 +95,46 @@ body.search-mode #advancedPanel .advanced { border: 0; box-shadow: none; backgro
 body.search-mode main { padding-top: 20px; }
 @media (max-width: 640px) {
   body.search-mode .topbar { flex-wrap: wrap; padding-bottom: 8px; }
-  body.search-mode .searchbar { max-width: none; }
+  body.search-mode .search-wrap { flex-basis: 100%; max-width: none; }
 }
+
+/* ---------- search suggestions (recent searches + matches) ---------- */
+.suggest {
+  position: absolute; top: calc(100% + 8px); inset-inline: 0; z-index: 40;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: var(--shadow-2);
+  padding: 6px; overflow: hidden;
+  animation: suggestIn .16s ease both;
+}
+@keyframes suggestIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.suggest-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 12px 4px;
+}
+.suggest-title { font-size: 12.5px; font-weight: 800; color: var(--ink-soft); }
+.suggest-clear {
+  font: inherit; font-size: 12.5px; font-weight: 700;
+  border: 0; background: none; color: var(--brand); cursor: pointer;
+  padding: 4px 10px; border-radius: 8px;
+}
+.suggest-clear:hover { background: var(--brand-soft); }
+.suggest-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 10px 9px 4px; border: 0; border-radius: 10px;
+  background: none; font: inherit; font-size: 15px; color: var(--ink);
+  text-align: start; cursor: pointer;
+}
+.suggest-item > svg { flex: 0 0 auto; color: var(--ink-soft); }
+.suggest-item > span:first-of-type {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.suggest-item:hover, .suggest-item.active { background: var(--brand-soft); }
+.suggest-remove {
+  flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 50%;
+  background: none; color: var(--ink-soft); cursor: pointer;
+  display: grid; place-items: center;
+}
+.suggest-remove:hover { background: var(--bg); color: var(--ink); }
 
 /* ---------- hero / search ---------- */
 .hero { text-align: center; padding: 64px 0 26px; transition: padding .35s ease; }
@@ -112,9 +148,10 @@ body.search-mode main { padding-top: 20px; }
 .hero-sub { margin: 8px 0 26px; color: var(--ink-soft); font-size: 16px; }
 .hero.compact .hero-sub { margin: 4px 0 16px; font-size: 14px; }
 
+/* the wrapper holds the search bar and the suggestions dropdown; it moves between hero and header */
+.search-wrap { position: relative; width: 100%; max-width: 640px; margin: 0 auto; }
 .searchbar {
   display: flex; align-items: stretch; gap: 10px;
-  max-width: 640px; margin: 0 auto;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 999px;
