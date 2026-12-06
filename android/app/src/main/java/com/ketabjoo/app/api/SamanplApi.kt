@@ -1,23 +1,43 @@
 package com.ketabjoo.app.api
 
+import android.util.Log
 import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.CopyInfo
 import com.ketabjoo.app.model.DropdownItem
 import com.ketabjoo.app.model.Filters
 import com.ketabjoo.app.model.LibraryRef
 import com.ketabjoo.app.model.SearchResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * لایه‌ی دسترسی به سامانه‌ی samanpl.ir — دقیقاً همان جریانی که در README مستند شده:
@@ -26,11 +46,19 @@ import java.util.concurrent.TimeUnit
  * 3) POST /LSearch/LSearch/Libs_Show/         (کتابخانه‌های نگهدارنده)
  * 4) POST /LSearch/LSearch/GetSectionsLib/    (نسخه‌های هر کتابخانه)
  * 5) POST /Search/FSearch/GetBookDetailsN/    (مشخصات کامل)
+ *
+ * همه‌ی تابع‌ها suspend هستند: با لغو کوروتین، درخواست HTTP هم قطع می‌شود.
+ * مشخصات کتاب، لیست کتابخانه‌ها، نسخه‌ها و لیست‌های کشویی در حافظه کش می‌شوند و
+ * درخواست‌های هم‌زمان برای یک کلید به یک درخواست تبدیل می‌شوند.
  */
 object SamanplApi {
 
+    private const val TAG = "Ketabjoo"
     private const val BASE = "https://www.samanpl.ir"
     private const val IMG = "https://image.samanpl.ir"
+
+    /** داده‌هایی که ممکن است عوض شوند (موجودیت و وضعیت نسخه‌ها) این مدت در حافظه می‌مانند */
+    private const val VOLATILE_TTL_MS = 3 * 60_000L
 
     private val cookieJar = object : CookieJar {
         private val store = LinkedHashMap<String, Cookie>()
@@ -62,30 +90,94 @@ object SamanplApi {
 
     private val emptyBody = "{}".toRequestBody(null)
 
-    private fun postForm(path: String, body: FormBody): Response {
-        val req = Request.Builder().url(BASE + path).post(body).build()
-        return client.newCall(req).execute()
+    // ---------- کش و درخواست‌های مشترک ----------
+
+    private class Entry(val value: Any, val at: Long)
+
+    private val cache = HashMap<String, Entry>()
+    private val inFlight = ConcurrentHashMap<String, Deferred<Any>>()
+
+    /** درخواست‌های مشترک به چرخه‌ی عمر صدا‌زننده وابسته نیستند؛ خطا به کسی که منتظرش است می‌رسد */
+    private val sharedScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            CoroutineExceptionHandler { _, e -> Log.d(TAG, "shared request failed", e) }
+    )
+
+    /**
+     * نتیجه را در حافظه نگه می‌دارد و درخواست‌های هم‌زمان برای یک کلید را یکی می‌کند.
+     * [ttl] برحسب میلی‌ثانیه است؛ null یعنی تا پایان نشست معتبر.
+     */
+    private suspend fun <T : Any> memo(key: String, ttl: Long?, fetch: suspend () -> T): T {
+        synchronized(cache) {
+            cache[key]?.let {
+                if (ttl == null || System.currentTimeMillis() - it.at < ttl) {
+                    @Suppress("UNCHECKED_CAST")
+                    return it.value as T
+                }
+            }
+        }
+        val deferred = inFlight.computeIfAbsent(key) {
+            sharedScope.async {
+                val value = fetch()
+                synchronized(cache) { cache[key] = Entry(value, System.currentTimeMillis()) }
+                value
+            }
+        }
+        deferred.invokeOnCompletion { inFlight.remove(key, deferred) }
+        @Suppress("UNCHECKED_CAST")
+        return deferred.await() as T
     }
 
-    private fun postJson(url: String, body: okhttp3.RequestBody): JSONObject? =
-        client.newCall(Request.Builder().url(url).post(body).build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            val text = (resp.body?.string() ?: "").trim().removePrefix("\uFEFF")
-            if (text.isEmpty()) null else JSONObject(text)
-        }
+    /** OkHttp را کانسل‌پذیر می‌کند: اگر کوروتین لغو شود، درخواست هم قطع می‌شود */
+    private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (!cont.isCancelled) cont.resumeWithException(e)
+            }
 
-    private fun postArray(url: String, body: okhttp3.RequestBody): JSONArray =
-        client.newCall(Request.Builder().url(url).post(body).build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            val text = (resp.body?.string() ?: "").trim().removePrefix("\uFEFF")
-            if (text.isEmpty()) JSONArray() else JSONArray(text)
-        }
+            override fun onResponse(call: Call, response: Response) {
+                cont.resume(response)
+            }
+        })
+        cont.invokeOnCancellation { cancel() }
+    }
 
-    private fun getArray(path: String): JSONArray =
-        client.newCall(Request.Builder().url(BASE + path).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} on $path")
-            JSONArray((resp.body?.string() ?: "").trim().removePrefix("\uFEFF"))
+    private suspend fun Response.bodyText(): String = withContext(Dispatchers.IO) {
+        use { (body?.string() ?: "").trim().removePrefix("\uFEFF") }
+    }
+
+    private suspend fun postText(url: String, body: RequestBody): String {
+        val resp = client.newCall(Request.Builder().url(url).post(body).build()).await()
+        try {
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            return resp.bodyText()
+        } catch (e: CancellationException) {
+            resp.close()
+            throw e
         }
+    }
+
+    private suspend fun getText(url: String): String {
+        val resp = client.newCall(Request.Builder().url(url).get().build()).await()
+        try {
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            return resp.bodyText()
+        } catch (e: CancellationException) {
+            resp.close()
+            throw e
+        }
+    }
+
+    /** پاسخ غیر از JSON (مثل صفحه‌ی خطای سامانه) با پیام روشن گزارش می‌شود */
+    private inline fun <T> parse(block: () -> T): T = try {
+        block()
+    } catch (e: JSONException) {
+        throw IOException("پاسخ نامعتبر از سامانه", e)
+    }
+
+    private suspend fun jsonArray(text: String): JSONArray = withContext(Dispatchers.IO) {
+        if (text.isEmpty()) JSONArray() else parse { JSONArray(text) }
+    }
 
     // ---------- بدنه‌ی فرم جستجو ----------
 
@@ -220,83 +312,97 @@ object SamanplApi {
 
     // ---------- عملیات اصلی ----------
 
-    fun search(f: Filters, page: Int, pageSize: Int): SearchResult {
-        postForm("/ProfessionalSearch/Index", criteriaBody(f)).use { }
+    /** نشست سامانه با یک درخواست هم‌زمان زیاد کند می‌شود؛ نسخه‌ها حداکثر ۳تا ۳تا پرسیده می‌شوند */
+    private val copiesGate = Semaphore(3)
+
+    suspend fun search(f: Filters, page: Int, pageSize: Int): SearchResult {
+        // ۱) ثبت مشخصات جستجو (در نشست سامانه می‌ماند؛ بدنه‌ی پاسخ خالی است)
+        postText("$BASE/ProfessionalSearch/Index", criteriaBody(f))
+
+        // ۲) خواندن صفحه‌ی نتایج
         val start = (page - 1) * pageSize
-        fun fetch(): SearchResult {
-            val obj = postJson("$BASE/ProfessionalSearch/ProSearchGrid", gridBody(start, pageSize))
-                ?: return SearchResult(0, emptyList())
-            val rows = gridRows(obj.optJSONArray("data") ?: JSONArray())
-            return SearchResult(obj.optInt("recordsFiltered", rows.size), rows)
+        suspend fun fetch(): SearchResult {
+            val text = postText("$BASE/ProfessionalSearch/ProSearchGrid", gridBody(start, pageSize))
+            if (text.isEmpty()) return SearchResult(0, emptyList())
+            return withContext(Dispatchers.IO) {
+                val obj = parse { JSONObject(text) }
+                val rows = gridRows(obj.optJSONArray("data") ?: JSONArray())
+                SearchResult(obj.optInt("recordsFiltered", rows.size), rows)
+            }
         }
         var result = fetch()
         // نشست سامانه گاهی با یک تأخیر کوتاه جا می‌افتد
         if (result.total == 0 && page == 1) {
-            Thread.sleep(900)
+            delay(900)
             result = fetch()
         }
         return result
     }
 
-    fun librariesOf(recordNumber: Long, ostan: String, city: String): List<LibraryRef> {
-        val url = "$BASE/LSearch/LSearch/Libs_Show/?recordnumber=$recordNumber" +
-                "&OrgIdOstan=$ostan&OrgIdShahr=$city"
-        val arr = postArray(url, emptyBody)
-        val out = ArrayList<LibraryRef>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            if (o.optString("BarcodeLetter") == "-1") continue
-            out.add(LibraryRef(o.optString("OrgId"), o.optString("OrgName")))
+    suspend fun librariesOf(recordNumber: Long, ostan: String, city: String): List<LibraryRef> =
+        memo("libs:$recordNumber:$ostan:$city", VOLATILE_TTL_MS) {
+            val url = "$BASE/LSearch/LSearch/Libs_Show/?recordnumber=$recordNumber" +
+                    "&OrgIdOstan=$ostan&OrgIdShahr=$city"
+            val arr = jsonArray(postText(url, emptyBody))
+            val out = ArrayList<LibraryRef>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (o.text("BarcodeLetter") == "-1") continue
+                out.add(LibraryRef(o.text("OrgId"), o.text("OrgName")))
+            }
+            out
         }
-        return out
-    }
 
-    fun copiesOf(recordNumber: Long, orgId: String): List<CopyInfo> {
-        val url = "$BASE/LSearch/LSearch/GetSectionsLib/?recordNumber=$recordNumber&OrgId=$orgId"
-        val arr = postArray(url, emptyBody)
-        val out = ArrayList<CopyInfo>(arr.length())
-        for (i in 0 until arr.length()) out.add(copyOf(arr.getJSONObject(i)))
-        return out
-    }
+    suspend fun copiesOf(recordNumber: Long, orgId: String): List<CopyInfo> =
+        memo("copies:$recordNumber:$orgId", VOLATILE_TTL_MS) {
+            val url = "$BASE/LSearch/LSearch/GetSectionsLib/?recordNumber=$recordNumber&OrgId=$orgId"
+            val arr = copiesGate.withPermit { jsonArray(postText(url, emptyBody)) }
+            val out = ArrayList<CopyInfo>(arr.length())
+            for (i in 0 until arr.length()) out.add(copyOf(arr.getJSONObject(i)))
+            out
+        }
 
-    fun detailsOf(recordNumber: Long, matId: Int, orgType: String): List<Pair<String, String>> {
-        val url = "$BASE/Search/FSearch/GetBookDetailsN/?recordNumber=$recordNumber" +
-                "&matId=$matId&OrgIDType=$orgType"
-        val arr = postArray(url, emptyBody)
-        return if (arr.length() == 0) emptyList() else detailsRows(arr.getJSONObject(0))
-    }
+    suspend fun detailsOf(recordNumber: Long, matId: Int, orgType: String): List<Pair<String, String>> =
+        memo("details:$recordNumber:$matId:$orgType", null) {
+            val url = "$BASE/Search/FSearch/GetBookDetailsN/?recordNumber=$recordNumber" +
+                    "&matId=$matId&OrgIDType=$orgType"
+            val arr = jsonArray(postText(url, emptyBody))
+            if (arr.length() == 0) emptyList() else detailsRows(arr.getJSONObject(0))
+        }
 
-    // ---------- لیست‌های کشویی ----------
+    // ---------- لیست‌های کشویی (در طول نشست تغییر نمی‌کنند) ----------
 
     private fun itemsOf(a: JSONArray, idKey: String, nameKey: String): List<DropdownItem> {
         val out = ArrayList<DropdownItem>(a.length())
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
-            out.add(DropdownItem(o.optString(idKey), o.optString(nameKey)))
+            out.add(DropdownItem(o.text(idKey), o.text(nameKey)))
         }
         return out
     }
 
-    fun listLibTypes(): List<DropdownItem> =
-        itemsOf(getArray("/RapidSearch/Search/GetLibOrgsType"), "OrgId", "OrgName")
+    private suspend fun list(key: String, path: String, idKey: String, nameKey: String): List<DropdownItem> =
+        memo(key, null) { itemsOf(jsonArray(getText("$BASE$path")), idKey, nameKey) }
 
-    fun listOstans(typeId: String): List<DropdownItem> =
-        itemsOf(getArray("/LSearch/LSearch/GetLibOrgsOstan?parentId=$typeId"), "OrgId", "OrgName")
+    suspend fun listLibTypes(): List<DropdownItem> = list("meta:libTypes", "/RapidSearch/Search/GetLibOrgsType", "OrgId", "OrgName")
 
-    fun listCities(ostanId: String): List<DropdownItem> =
-        itemsOf(getArray("/LSearch/LSearch/GetLibOrgsShahr?parentId=$ostanId"), "OrgId", "OrgName")
+    suspend fun listOstans(typeId: String): List<DropdownItem> =
+        list("meta:ostans:$typeId", "/LSearch/LSearch/GetLibOrgsOstan?parentId=$typeId", "OrgId", "OrgName")
 
-    fun listLibs(cityId: String): List<DropdownItem> =
-        itemsOf(getArray("/LSearch/LSearch/GetLibs?parentId=$cityId"), "OrgId", "OrgName")
+    suspend fun listCities(ostanId: String): List<DropdownItem> =
+        list("meta:cities:$ostanId", "/LSearch/LSearch/GetLibOrgsShahr?parentId=$ostanId", "OrgId", "OrgName")
 
-    fun listLanguages(): List<DropdownItem> =
-        itemsOf(getArray("/Search/MyLibrarySearch/GetLanguage"), "LanguageNumber", "LanguageNameFarsi")
+    suspend fun listLibs(cityId: String): List<DropdownItem> =
+        list("meta:libs:$cityId", "/LSearch/LSearch/GetLibs?parentId=$cityId", "OrgId", "OrgName")
 
-    fun listMaterials(): List<DropdownItem> =
-        itemsOf(getArray("/Search/MyLibrarySearch/GetMaterials"), "ID", "Name")
+    suspend fun listLanguages(): List<DropdownItem> =
+        list("meta:langs", "/Search/MyLibrarySearch/GetLanguage", "LanguageNumber", "LanguageNameFarsi")
 
-    fun listFields(matId: String): List<DropdownItem> =
-        itemsOf(getArray("/Search/ProfessionalSearch/GetCascadeField?MatId=$matId"), "SubfieldCode", "SearchLable")
+    suspend fun listMaterials(): List<DropdownItem> =
+        list("meta:mats", "/Search/MyLibrarySearch/GetMaterials", "ID", "Name")
+
+    suspend fun listFields(matId: String): List<DropdownItem> =
+        list("meta:fields:$matId", "/Search/ProfessionalSearch/GetCascadeField?MatId=$matId", "SubfieldCode", "SearchLable")
 
     // ---------- عکس جلد ----------
 
