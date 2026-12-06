@@ -113,7 +113,10 @@ body.search-mode #advancedPanel .advanced { border: 0; box-shadow: none; backgro
 body.search-mode main { padding-top: 20px; }
 @media (max-width: 640px) {
   body.search-mode .topbar { flex-wrap: wrap; padding-bottom: 8px; }
-  body.search-mode .search-wrap { flex-basis: 100%; max-width: none; }
+  /* the search bar gets a row of its own under the brand, with the advanced toggle beside it
+     (without this the bar was squeezed into the brand row and the toggle cut off at the edge) */
+  body.search-mode .topbar-search { flex-basis: 100%; }
+  body.search-mode .search-wrap { max-width: none; }
 }
 
 /* ---------- search suggestions (recent searches + matches) ---------- */
@@ -501,8 +504,12 @@ body.drawer-open main {
 @media (max-width: 560px) {
   .hero-title { font-size: 34px; }
   main { padding-inline: 14px; }
+  .topbar { padding-inline: 14px; }
   .btn-search span { display: none; }
   .btn-search { padding: 10px 16px; }
+  /* in the header the advanced toggle is icon only, like the search button (name stays in aria-label) */
+  body.search-mode .adv-toggle span { display: none; }
+  body.search-mode .adv-toggle { padding: 8px; }
   /* the card stays a row with a small cover on the side; as a column the cover turned into a
      wide strip that cropped the real book image */
   .cards { grid-template-columns: 1fr; }
