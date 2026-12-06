@@ -25,6 +25,9 @@ data class BookRow(
 
 data class SearchResult(val total: Int, val rows: List<BookRow>)
 
+/** کتاب نشان‌شده — همان ردیف نتیجه به‌اضافه‌ی زمان ذخیره؛ فهرست همیشه جدیدترین‌ها اول است */
+data class Bookmark(val book: BookRow, val savedAt: Long)
+
 data class LibraryRef(val orgId: String, val name: String)
 
 /** وضعیت رنگی نسخه: ok = سبز، ref = صورتی، gone = آبی */
