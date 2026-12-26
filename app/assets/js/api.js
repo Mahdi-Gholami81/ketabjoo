@@ -4,8 +4,10 @@
  *  - helper : served by the local Node helper; calls go through /api/proxy/* (no CORS issues on desktop).
  *  - direct : pure static file; calls go straight to https://www.samanpl.ir (works inside an Android
  *             WebView with universal access, or from the future Kotlin app that calls the same endpoints).
+ * Loaded after core.js (uses KJ_CORE.ALL and KJ_CORE.mapConcurrent).
  */
 const SAMAN_BASE = 'https://www.samanpl.ir';
+const ALL = KJ_CORE.ALL;   // «همه» in the catalog's dropdowns
 
 const KJ = { mode: 'direct', base: SAMAN_BASE + '/' };
 
@@ -240,6 +242,24 @@ async function librariesOf(recordNumber, ostan, city) {
     if (!Array.isArray(data)) return [];
     return data.filter(x => x.BarcodeLetter !== '-1').map(x => ({ orgId: String(x.OrgId), name: x.OrgName }));
   }));
+}
+
+/* ---------- looking for a record in other places ---------- */
+
+/* every library in the country that has the record — one request (a large answer for bestsellers) */
+const librariesEverywhere = (recordNumber) => librariesOf(recordNumber, ALL, ALL);
+
+/**
+ * Looks for the record in each place of `places`: provinces (within = null, each with all of its
+ * cities) or the cities of province `within`. At most 3 requests at a time; a failed place comes
+ * back with libs = null so the rest of the scan still completes.
+ * Resolves to [{ place, libs }] in the input order.
+ */
+function scanPlaces(recordNumber, places, within = null, onProgress = null) {
+  return KJ_CORE.mapConcurrent(places, 3,
+    (p) => (within ? librariesOf(recordNumber, within, p.id) : librariesOf(recordNumber, p.id, ALL)),
+    onProgress,
+  ).then((results) => places.map((place, i) => ({ place, libs: results[i] })));
 }
 
 /* ---------- copies (نسخه‌ها) of a record inside one library ---------- */
