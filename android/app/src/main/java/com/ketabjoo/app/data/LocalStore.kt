@@ -3,11 +3,12 @@ package com.ketabjoo.app.data
 import android.content.Context
 import com.ketabjoo.app.model.Bookmark
 import com.ketabjoo.app.model.BookRow
+import com.ketabjoo.app.model.Filters
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * ذخیره‌سازی محلی اپ (JSON داخل SharedPreferences): کتاب‌های نشان‌شده و جستجوهای اخیر.
+ * ذخیره‌سازی محلی اپ (JSON داخل SharedPreferences): کتاب‌های نشان‌شده، جستجوهای اخیر و فیلترهای جستجو.
  * بخش منطق (توابع سطح فایل) به اندروید وابسته نیست و در تست واحد پوشش داده می‌شود.
  */
 
@@ -137,6 +138,13 @@ class LocalStore(private val kv: KeyValueStore) {
         kv.set(KEY_RECENT, JSONArray(items).toString())
     }
 
+    /** آخرین فیلترهایی که کاربر اعمال کرده (مکان جستجو برای دفعات بعد هم می‌ماند)؛ تهی = هنوز ذخیره نشده */
+    fun loadFilters(): Filters? = filtersFromJson(kv.get(KEY_FILTERS))
+
+    fun saveFilters(filters: Filters) {
+        kv.set(KEY_FILTERS, filters.toJson().toString())
+    }
+
     private fun JSONObject.toBookmark(): Bookmark? {
         val rec = optLong("rec", 0)
         if (rec <= 0) return null
@@ -157,6 +165,7 @@ class LocalStore(private val kv: KeyValueStore) {
         /* کلیدها نسخه‌دارند تا در صورت تغییر ساختار، داده‌ی قدیمی بی‌سروصدا نادیده گرفته شود */
         private const val KEY_BOOKMARKS = "bookmarks_v1"
         private const val KEY_RECENT = "recent_searches_v1"
+        private const val KEY_FILTERS = "filters_v1"
 
         fun of(context: Context): LocalStore = LocalStore(PrefsKeyValueStore(context))
     }
