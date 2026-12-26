@@ -22,6 +22,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # منطق خالص وب‌اپ (زنجیره‌ی فیلترها، پیوند صفحه‌های نتیجه، جستجوی سراسری)؛ Node از قبل روی رانر هست
+      - name: Web unit tests
+        run: node --test app/tests/*.test.js
+
       # Android SDK از قبل روی رانر نصب و لایسنس‌هایش پذیرفته شده است
 
       - name: Prepare release signing key
@@ -60,17 +64,23 @@ jobs:
           name: Ketabjoo-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Rename release APK
+      # یادداشت همین نسخه از CHANGELOG.md صفحه‌ی Release را می‌سازد؛ نسخه‌ای که یادداشت
+      # نداشته باشد منتشر نمی‌شود (اسکریپت با خطا متوقف می‌شود)
+      - name: Collect release files
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           mkdir -p release
-          cp android/app/build/outputs/apk/release/app-release.apk release/Ketabjoo-${{ github.ref_name }}.apk
+          cp android/app/build/outputs/apk/release/app-release.apk "release/Ketabjoo-${TAG}.apk"
+          bash scripts/release-notes.sh "$TAG" > release/NOTES.md
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: کتاب‌جو ${{ github.ref_name }}
           files: release/Ketabjoo-*.apk
-          generate_release_notes: true
+          body_path: release/NOTES.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
