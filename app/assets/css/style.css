@@ -107,9 +107,9 @@ body.search-mode .mode-badge { display: none; }
 body.search-mode .search-wrap { flex: 1 1 280px; max-width: 560px; margin: 0; min-width: 0; }
 body.search-mode .searchbar { padding: 5px 6px; border-radius: 14px; box-shadow: none; }
 body.search-mode .searchbar input { font-size: 15px; padding: 7px 12px; }
-body.search-mode .search-actions { height: 38px; }
-body.search-mode .btn-search { padding: 0 16px; font-size: 14px; }
-body.search-mode .btn-filters { width: 38px; height: 32px; }
+/* the header shows only the search itself: the pill and the settings icon stay on the home page,
+   and the filters are reached through the scope chip next to the results title */
+body.search-mode .search-actions { display: none; }
 body.search-mode #advancedPanel {
   position: absolute; top: 100%; right: 0; left: 0;
   max-width: none; margin: 0;
@@ -207,57 +207,78 @@ body.search-mode main { padding-top: 20px; }
 }
 .btn-clear:hover { background: var(--brand-soft); color: var(--brand); }
 
-/* one control with two parts: the search pill and a smaller tag for the advanced settings.
-   Logical corners follow the writing direction: the outer end is round, the meeting end is
-   almost square, so the tag looks attached to the pill */
-.search-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; height: 44px; }
-.btn-search {
-  display: inline-flex; align-items: center; gap: 8px; height: 100%;
-  border: 0; cursor: pointer; color: #fff;
+/* one control with two touch zones: a single pill. The big part is the search; the settings icon
+   sits at the end behind a thin line — same height, same colour, so it reads as one button */
+.search-actions {
+  flex: 0 0 auto; display: flex; align-items: stretch;
+  height: 44px; border-radius: 24px; overflow: hidden;
   background: linear-gradient(120deg, var(--brand), var(--brand-2));
+}
+.btn-search {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 0; cursor: pointer; color: #fff;
+  background: transparent;
   font: inherit; font-weight: 700; font-size: 16px;
   padding: 0 22px;
-  border-start-start-radius: 24px; border-end-start-radius: 24px;
-  border-start-end-radius: 9px; border-end-end-radius: 9px;
-  transition: filter .2s ease, transform .1s ease;
+  /* the thin line between the two zones */
+  border-inline-end: 1px solid rgba(255, 255, 255, .28);
+  transition: background .2s ease;
 }
-.btn-search:hover { filter: brightness(1.08); }
-.btn-search:active { transform: scale(.98); }
+.btn-search:hover { background: rgba(255, 255, 255, .10); }
+.btn-search:active { background: rgba(255, 255, 255, .18); }
 .btn-search[disabled] { opacity: .6; cursor: wait; }
 .btn-filters {
   position: relative; flex: 0 0 auto;
   display: inline-grid; place-items: center;
-  width: 42px; height: 36px; padding: 0; border: 0; cursor: pointer;
-  color: #fff; background: var(--accent);
-  border-start-start-radius: 8px; border-end-start-radius: 8px;
-  border-start-end-radius: 18px; border-end-end-radius: 18px;
-  transition: filter .2s ease, transform .1s ease;
+  width: 48px; height: 100%; padding: 0; border: 0; cursor: pointer;
+  color: rgba(255, 255, 255, .88); background: transparent;
+  transition: background .2s ease;
 }
-.btn-filters:hover { filter: brightness(1.08); }
-.btn-filters:active { transform: scale(.96); }
+.btn-filters:hover { background: rgba(255, 255, 255, .10); }
 /* a dot when some filter differs from the defaults */
 .btn-filters.active::after {
-  content: ""; position: absolute; top: 3px; inset-inline-end: 3px;
-  width: 8px; height: 8px; border-radius: 50%;
-  background: #ff6b6b; box-shadow: 0 0 0 2px var(--surface);
-}
-@media (prefers-color-scheme: dark) {
-  .btn-filters { color: #0b221f; }
+  content: ""; position: absolute; top: 5px; left: 50%; margin-left: -4.5px;
+  width: 9px; height: 9px; border-radius: 50%;
+  background: #ff6b6b; box-shadow: 0 0 0 1.5px var(--brand);
 }
 
-/* where the search looks: whole country, a province, or a city — tapping it opens the filters */
-.scope-caption {
-  margin-top: 10px;
-  display: inline-flex; align-items: center; gap: 2px;
-  background: none; border: 0; cursor: pointer;
-  font: inherit; font-size: 13px; color: var(--ink-soft);
-  padding: 5px 12px; border-radius: 999px;
-  transition: color .15s ease, background .15s ease;
+/* "you seem to be in this province" — a small card under the search box, only until answered */
+.location-hint {
+  margin: 12px auto 0; max-width: 640px;
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start;
+  text-align: start;
+  padding: 14px 16px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
 }
-.scope-caption:hover { color: var(--brand); background: var(--brand-soft); }
-.scope-caption .chev { transition: transform .3s ease; }
-.scope-caption.open .chev { transform: rotate(180deg); }
-body.search-mode .scope-caption { display: none; }
+.lh-icon { color: var(--accent); margin-top: 3px; }
+.lh-text { display: grid; gap: 2px; min-width: 0; }
+.lh-text b { font-size: 14.5px; }
+.lh-text small { font-size: 12.5px; color: var(--ink-soft); }
+.lh-actions { grid-column: 2; display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.lh-change, .lh-confirm {
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+  border-radius: 999px; padding: 8px 16px;
+}
+.lh-change { border: 0; background: none; color: var(--brand); }
+.lh-change:hover { background: var(--brand-soft); }
+.lh-confirm { border: 0; background: var(--brand); color: #fff; }
+.lh-confirm:hover { filter: brightness(1.08); }
+
+/* the scope chip next to the results title: the way into the filters from the results */
+.scope-chip {
+  display: inline-flex; align-items: center; gap: 4px; vertical-align: middle;
+  margin-inline-start: 10px;
+  font: inherit; font-size: 13.5px; font-weight: 700; color: var(--brand);
+  background: var(--brand-soft);
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent);
+  border-radius: 999px; padding: 4px 10px;
+  cursor: pointer;
+  transition: filter .15s ease;
+}
+.scope-chip:hover { filter: brightness(.95); }
+.scope-chip svg { flex: 0 0 auto; }
 
 /* ---------- advanced panel ---------- */
 .advanced-wrap {
@@ -312,7 +333,6 @@ body.search-mode .scope-caption { display: none; }
 }
 .results-title { font-size: 17px; font-weight: 800; margin: 0; }
 .results-title mark { background: linear-gradient(transparent 62%, var(--brand-soft) 0); color: inherit; padding: 0 2px; }
-.results-title .scope { color: var(--ink-soft); font-weight: 600; font-size: 14px; }
 
 .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 
@@ -569,10 +589,6 @@ body.drawer-open main {
   .hero-title { font-size: 34px; }
   main { padding-inline: 14px; }
   .topbar { padding-inline: 14px; }
-  /* in the narrow header the search pill is icon only, right next to the filter tag
-     (on the home page there is room, so the label stays) */
-  body.search-mode .btn-search span { display: none; }
-  body.search-mode .btn-search { padding: 0 14px; }
   /* the card stays a row with a small cover on the side; as a column the cover turned into a
      wide strip that cropped the real book image */
   .cards { grid-template-columns: 1fr; }
@@ -849,6 +865,7 @@ body.drawer-open main {
 .about-links svg:first-child { color: var(--brand); flex: 0 0 auto; }
 .about-links .chev { margin-inline-start: auto; color: var(--ink-soft); transform: scaleX(-1); }
 .about-note { margin: 0; font-size: 11.5px; color: var(--ink-soft); }
+.about-place { margin-top: 10px; line-height: 1.9; }
 .about [hidden] { display: none !important; }
 
 /* ---------- find the book in other cities ---------- */

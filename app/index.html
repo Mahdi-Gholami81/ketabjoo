@@ -40,7 +40,7 @@
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
           </button>
         </div>
-        <!-- one control: the search pill with the advanced-settings tag attached to its end -->
+        <!-- one control: a single pill; the advanced-settings icon sits at its end behind a thin line -->
         <div class="search-actions">
           <button type="submit" class="btn-search" id="btnSearch">
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7 14 5 12 5 9.5S7 5 9.5 5 14 7 14 9.5 12 14 9.5 14"/></svg>
@@ -53,10 +53,20 @@
         </form>
         <div class="suggest hidden" id="suggest" role="listbox" aria-label="پیشنهاد جستجو"></div>
       </div>
-      <!-- where the search looks right now; tapping it opens the filters -->
-      <button type="button" class="scope-caption" id="scopeCaption" aria-controls="advancedPanel" aria-expanded="false"><span id="scopeText">مکان جستجو</span>
-        <svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
-      </button>
+      <!-- "you seem to be in this province": shown under the search box until the user answers.
+           The search already covers this province; confirming sends the card away for good, and
+           choosing another province makes the place manual -->
+      <div class="location-hint hidden" id="locationHint" role="status">
+        <svg class="lh-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <div class="lh-text">
+          <b id="locationHintTitle"></b>
+          <small>جستجو فعلاً در کتابخانه‌های همین استان است.</small>
+        </div>
+        <div class="lh-actions">
+          <button type="button" class="lh-change" id="btnLocationChange">استان دیگری</button>
+          <button type="button" class="lh-confirm" id="btnLocationConfirm">همین است</button>
+        </div>
+      </div>
     </div>
 
     <div class="advanced-wrap" id="advancedPanel" hidden>
@@ -111,7 +121,7 @@
             </select>
           </label>
         </div>
-        <p class="adv-hint">مکان جستجو ذخیره می‌شود و دفعه‌ی بعد هم همین می‌ماند. تغییرها فقط با «اعمال» در جستجو اثر می‌کند.</p>
+        <p class="adv-hint">مکانی که خودتان انتخاب کنید ذخیره می‌شود و دیگر خودکار عوض نمی‌شود. تغییرها فقط با «اعمال» در جستجو اثر می‌کند.</p>
         <div class="adv-foot">
           <button type="button" class="btn-ghost" id="btnResetFilters">پیش‌فرض</button>
           <button type="button" class="btn-apply" id="btnApplyFilters">اعمال و جستجو</button>
@@ -200,6 +210,7 @@
       <svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.41 1.41l4.59-4.59a1 1 0 0 0 0-1.41L10.7 6.7a1 1 0 0 0-1.41 0z"/></svg></a></li>
   </ul>
   <p class="about-note">داده‌ها از سامانه‌ی کتابخانه‌های عمومی کشور (samanpl.ir) دریافت می‌شود.</p>
+  <p class="about-note about-place">مکان جستجو در هر اجرا از روی اینترنت و با دو سرویس عمومی (<span dir="ltr">ipwho.is</span> و <span dir="ltr">ip-api.com</span>) تشخیص داده می‌شود؛ از دستگاه شما چیزی جز خودِ اتصال به آن‌ها نمی‌رود. اگر خودتان استان را انتخاب کنید، دیگر خودکار عوض نمی‌شود.</p>
 </dialog>
 
 <!-- inert while closed: the off-screen panel stays out of the tab order and the accessibility tree -->

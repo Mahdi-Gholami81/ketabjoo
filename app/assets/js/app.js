@@ -19,7 +19,9 @@
     modeBadge: $('modeBadge'), hero: $('hero'), form: $('searchForm'),
     searchWrap: $('searchWrap'), suggest: $('suggest'), query: $('queryInput'), btnSearch: $('btnSearch'),
     btnClear: $('btnClear'),
-    btnFilters: $('btnFilters'), scopeCaption: $('scopeCaption'), scopeText: $('scopeText'), advancedPanel: $('advancedPanel'),
+    btnFilters: $('btnFilters'), advancedPanel: $('advancedPanel'),
+    locationHint: $('locationHint'), locationHintTitle: $('locationHintTitle'),
+    btnLocationChange: $('btnLocationChange'), btnLocationConfirm: $('btnLocationConfirm'),
     btnApplyFilters: $('btnApplyFilters'), btnResetFilters: $('btnResetFilters'),
     fOrgType: $('fOrgType'), fOstan: $('fOstan'), fCity: $('fCity'), fLib: $('fLib'),
     fLang: $('fLang'), fMat: $('fMat'), fField: $('fField'), fMatch: $('fMatch'), fOrder: $('fOrder'),
@@ -315,6 +317,18 @@
   let panelOpen = false;
   let metaSeq = 0;                 // a newer cascade invalidates the older one
 
+  /* where the search looks. Automatic: on every start the province is detected from the internet
+     and follows the user; manual: the user picked a place, so it is never changed for them.
+     Someone arriving from an older version with a place of their own starts in manual mode. */
+  const LS_LOCATION = 'kj_location_v1';
+  const AUTO = KJ_CORE.LOCATION_MODE.AUTO;
+  const MANUAL = KJ_CORE.LOCATION_MODE.MANUAL;
+  let placeState = KJ_CORE.parseLocationState(readJson(LS_LOCATION, null))
+    || KJ_CORE.initialLocationState(readJson(LS_FILTERS, null));
+  let locationPrompt = null;      // name of the detected province the user has not confirmed yet (the card on the home page)
+  let resetToAuto = false;        // «پیش‌فرض» was pressed: applying an untouched default returns to automatic
+  let filtersEdited = false;      // the user changed the filters in this session: detection no longer moves anything
+
   const FILTER_SELECTS = {
     orgType: 'fOrgType', ostan: 'fOstan', city: 'fCity', lib: 'fLib',
     lang: 'fLang', mat: 'fMat', order: 'fOrder', field: 'fField', match: 'fMatch',
@@ -386,22 +400,111 @@
     return Promise.all(keys.map((k) => chain(k, seq, wanted)));
   }
 
-  els.fOrgType.addEventListener('change', () => { startChains(['ostans']); });
-  els.fOstan.addEventListener('change', () => { startChains(['cities']); });
-  els.fCity.addEventListener('change', () => { startChains(['libs']); });
-  els.fMat.addEventListener('change', () => { startChains(['fields']); });
+  // any choice of the user's own cancels a «پیش‌فرض» request: what gets applied is their pick
+  els.fOrgType.addEventListener('change', () => { resetToAuto = false; startChains(['ostans']); });
+  els.fOstan.addEventListener('change', () => { resetToAuto = false; startChains(['cities']); });
+  els.fCity.addEventListener('change', () => { resetToAuto = false; startChains(['libs']); });
+  els.fMat.addEventListener('change', () => { resetToAuto = false; startChains(['fields']); });
 
   function applyFilters() {
-    filters = KJ_CORE.normalizeFilters(selectValues());
+    const next = KJ_CORE.normalizeFilters(selectValues());
+    filtersEdited = true;
+    const placeChanged = ['ostan', 'city', 'lib'].some((key) => next[key] !== filters[key]);
+    if (resetToAuto && sameFilters(next, KJ_CORE.DEFAULT_FILTERS)) {
+      // «پیش‌فرض»: the whole country, and from the next start the place is detected again
+      placeState = { mode: AUTO, confirmed: null };
+      locationPrompt = null;
+    } else if (placeChanged) {
+      // the user picked the place themselves: it is never changed automatically again
+      placeState = { mode: MANUAL, confirmed: null };
+      locationPrompt = null;
+    }
+    resetToAuto = false;
+    // the place state always travels with the filters: the next start learns from it whether the place is automatic
+    writeJson(LS_LOCATION, placeState);
+    filters = next;
     writeJson(LS_FILTERS, filters);
     syncFilterIndicators();
+    renderLocationHint();
   }
 
-  /** the caption under the search box and the dot on the settings tag follow the applied filters */
+  /** the dot on the settings icon follows the applied filters */
   function syncFilterIndicators() {
-    els.scopeText.textContent = 'مکان جستجو: ' + KJ_CORE.scopeLabel(filters, optionsOf(els.fOstan), optionsOf(els.fCity));
     els.btnFilters.classList.toggle('active', KJ_CORE.hasCustomFilters(filters));
   }
+
+  /* ---------- the place from the internet: detection and the question on the home page ---------- */
+
+  /**
+   * Asks two public services one after the other (the HTTPS one first) and returns the first
+   * answer: { country, region, city }. Null when neither answered. Each gets 4 seconds and
+   * nothing here ever blocks the page or throws.
+   */
+  async function detectPlace() {
+    const services = [
+      { url: 'https://ipwho.is/?fields=success,country_code,region,city', parse: KJ_CORE.parseIpWho },
+      { url: 'http://ip-api.com/json/?fields=status,countryCode,regionName,city', parse: KJ_CORE.parseIpApi },
+    ];
+    const canAbort = typeof AbortController === 'function';
+    for (const s of services) {
+      const ctrl = canAbort ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+      try {
+        const r = await fetch(s.url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const place = s.parse(await r.text());
+        if (place) return place;
+      } catch (_) { /* the next service */ } finally { if (timer) clearTimeout(timer); }
+    }
+    return null;
+  }
+
+  const provinceItem = (id) => optionsOf(els.fOstan).find((it) => it.id === id) || null;
+
+  /**
+   * Puts one detection on the filters — only in automatic mode, and only while nothing has been
+   * touched: the home page, the panel closed, no filter changed in this session (the scope of a
+   * results list on screen is never swapped under the user).
+   */
+  function applyDetection(place) {
+    if (placeState.mode !== AUTO || state.view !== 'home' || advancedIsOpen() || filtersEdited) return;
+    const persian = KJ_CORE.provinceFromIp(place);
+    const item = persian ? KJ_CORE.findProvince(persian, optionsOf(els.fOstan)) : null;
+    const plan = KJ_CORE.planLocation(placeState, item ? item.id : null, filters);
+    if (plan === 'keep') return;
+    if (plan === 'apply') {
+      // another province than the one on screen (a trip): switch now, the lists follow
+      filters = { ...filters, ostan: item.id, city: ALL, lib: ALL };
+      locationPrompt = item.name;
+      writeJson(LS_FILTERS, filters);
+      setSelects(filters);
+      startChains(['cities'], filters);
+      syncFilterIndicators();
+    } else {
+      locationPrompt = (provinceItem(filters.ostan) || {}).name || null;
+    }
+    // the automatic mode is stored the moment a detected province lands on the filters: the next
+    // start must know the user did not pick this province (a saved filter alone reads as a manual
+    // choice, which would switch detection off for good)
+    writeJson(LS_LOCATION, placeState);
+    renderLocationHint();
+  }
+
+  /** the card on the home page is shown exactly while there is a province waiting for an answer */
+  function renderLocationHint() {
+    const show = Boolean(locationPrompt) && state.view === 'home';
+    if (show) els.locationHintTitle.textContent = `به نظر می‌رسد در ${locationPrompt} هستید`;
+    els.locationHint.classList.toggle('hidden', !show);
+  }
+
+  els.btnLocationConfirm.addEventListener('click', () => {
+    // «همین است»: confirmed — the card does not come back for this province
+    placeState = { mode: AUTO, confirmed: filters.ostan };
+    writeJson(LS_LOCATION, placeState);
+    locationPrompt = null;
+    renderLocationHint();
+  });
+  els.btnLocationChange.addEventListener('click', () => setAdvanced(true));
 
   /**
    * Opens or closes the advanced panel. Opening lines the lists up with the applied filters (they
@@ -412,12 +515,13 @@
       setSelects(filters);
       startChains(['ostans', 'fields'], filters);
     }
+    if (!open) resetToAuto = false;   // a closed panel drops the «پیش‌فرض» request with the rest of the draft
     panelOpen = open;
     els.advancedPanel.hidden = false; // keep in flow; animate via max-height
-    for (const b of [els.btnFilters, els.scopeCaption]) {
-      b.classList.toggle('open', open);
-      b.setAttribute('aria-expanded', String(open));
-    }
+    els.btnFilters.classList.toggle('open', open);
+    els.btnFilters.setAttribute('aria-expanded', String(open));
+    const chip = els.resultsInfo.querySelector('.scope-chip');
+    if (chip) chip.setAttribute('aria-expanded', String(open));
     els.advancedPanel.classList.toggle('open', open);
     if (open) {
       els.btnApplyFilters.textContent = (clean(els.query.value) || state.lastQuery) ? 'اعمال و جستجو' : 'اعمال';
@@ -427,7 +531,10 @@
   const advancedIsOpen = () => els.advancedPanel.classList.contains('open');
 
   els.btnFilters.addEventListener('click', () => setAdvanced(!advancedIsOpen()));
-  els.scopeCaption.addEventListener('click', () => setAdvanced(!advancedIsOpen()));
+  // the scope chip next to the results title: the way into the filters from a results list
+  els.resultsInfo.addEventListener('click', (e) => {
+    if (e.target.closest('.scope-chip')) setAdvanced(true);
+  });
   els.btnApplyFilters.addEventListener('click', () => {
     applyFilters();
     setAdvanced(false);
@@ -435,6 +542,7 @@
     if (q) runSearch(q);
   });
   els.btnResetFilters.addEventListener('click', () => {
+    resetToAuto = true;
     setSelects(KJ_CORE.DEFAULT_FILTERS);
     startChains(['ostans', 'fields'], KJ_CORE.DEFAULT_FILTERS);
   });
@@ -454,8 +562,9 @@
     if (countObserver) countObserver.disconnect();
     state.view = 'home';
     document.body.classList.remove('search-mode');
-    els.heroFormSlot.insertBefore(els.searchWrap, els.scopeCaption);
+    els.heroFormSlot.insertBefore(els.searchWrap, els.locationHint);
     els.hero.appendChild(els.advancedPanel);
+    renderLocationHint();
     els.resultsSection.classList.add('hidden');
     els.savedSection.classList.add('hidden');
     els.cards.innerHTML = '';
@@ -1337,6 +1446,22 @@
   let currentRows = [];
   const currentFilters = (query) => ({ ...filters, query });
 
+  /**
+   * «N نتیجه برای «query»» and, right next to it, the scope chip: where this search looked
+   * (the whole country, a province or a city). Tapping the chip opens the filters — from a results
+   * list that is the only way in, since the header shows nothing but the search itself.
+   */
+  function resultsTitleHtml(query, total) {
+    const scope = esc(KJ_CORE.scopeChipLabel(filters, optionsOf(els.fOstan), optionsOf(els.fCity)));
+    return `${fa(total)} نتیجه برای <mark>«${esc(query)}»</mark>` +
+      ` <button type="button" class="scope-chip" aria-haspopup="true" aria-controls="advancedPanel" aria-expanded="${advancedIsOpen()}"` +
+      ` aria-label="مکان جستجو: ${scope} — تغییر مکان" title="مکان جستجو">` +
+      '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>' +
+      `<span>${scope}</span>` +
+      '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>' +
+      '</button>';
+  }
+
   async function runSearch(query) {
     query = clean(query);
     if (!query) { els.query.focus(); return; }
@@ -1378,10 +1503,8 @@
       state.page = 1;
       state.endReached = KJ_CORE.noMorePages(currentRows, rows.length, total);
       pushRecent(query);   // only a search that got an answer
+      els.resultsInfo.innerHTML = resultsTitleHtml(query, total);
       if (!currentRows.length) { showState('empty'); return; }
-
-      const scope = KJ_CORE.isWholeCountry(filters) ? '' : ` — <span class="scope">${esc(KJ_CORE.scopeLabel(filters, optionsOf(els.fOstan), optionsOf(els.fCity)))}</span>`;
-      els.resultsInfo.innerHTML = `${fa(total)} نتیجه برای <mark>«${esc(query)}»</mark>${scope}`;
       els.cards.innerHTML = '';
       appendCards(els.cards, currentRows);
       showState('results');
@@ -1540,6 +1663,9 @@
     els.fOrder.value = KJ_CORE.DEFAULT_FILTERS.order;
     syncFilterIndicators();
 
+    // the place from the internet runs alongside the lists; the decision waits for both
+    const probe = placeState.mode === AUTO ? detectPlace() : null;
+
     try {
       fillSelect(els.fOrgType, await listLibTypes(), filters.orgType);
       fillSelect(els.fLang, await listLanguages(), filters.lang);
@@ -1553,6 +1679,9 @@
       writeJson(LS_FILTERS, filters);
       syncFilterIndicators();
     } catch (err) { console.warn('meta load failed', err); }
+
+    if (probe) applyDetection(await probe);
+    renderLocationHint();
 
     focusQuery();
   })();
