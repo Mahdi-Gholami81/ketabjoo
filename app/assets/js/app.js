@@ -3,7 +3,7 @@
   'use strict';
 
   /* ---------- version and project (keep in step with android/app/build.gradle.kts) ---------- */
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
   const GITHUB = {
     repo: 'https://github.com/Mahdi-Gholami81/ketabjoo',
     releases: 'https://github.com/Mahdi-Gholami81/ketabjoo/releases',
