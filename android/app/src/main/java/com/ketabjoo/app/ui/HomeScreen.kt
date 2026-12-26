@@ -6,13 +6,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,11 +28,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ketabjoo.app.api.GithubUpdater
 import com.ketabjoo.app.data.hasCustomFilters
-import com.ketabjoo.app.data.scopeLabel
 
 @Composable
 fun HomeScreen(state: AppState) {
@@ -94,7 +95,7 @@ fun HomeScreen(state: AppState) {
                         .verticalScroll(rememberScrollState())
                 )
             } else {
-                // جستجو و تنظیمات پیشرفته در یک کنترل؛ زیرش مکان جستجو دیده می‌شود و لمسش همان شیت فیلترها را باز می‌کند
+                // جستجو و تنظیمات پیشرفته در یک دکمه؛ زیرش فقط وقتی چیزی برای پرسیدن هست، کارت مکان می‌آید
                 SearchFilterButton(
                     onSearch = { box.submit() },
                     onFilters = {
@@ -104,14 +105,17 @@ fun HomeScreen(state: AppState) {
                     modifier = Modifier.fillMaxWidth(),
                     filtersActive = hasCustomFilters(state.filters)
                 )
-                Spacer(Modifier.height(4.dp))
-                ScopeCaption(
-                    text = scopeLabel(state.filters, state.ostans, state.cities),
-                    onClick = {
-                        box.dismiss()
-                        state.openFilters()
-                    }
-                )
+                state.locationPrompt?.let { province ->
+                    Spacer(Modifier.height(12.dp))
+                    LocationHint(
+                        province = province,
+                        onConfirm = { state.confirmLocation() },
+                        onChange = {
+                            box.dismiss()
+                            state.openFilters()
+                        }
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             if (!box.focused) HomeFooter(state, context)
@@ -182,23 +186,49 @@ fun BrandMark(size: Dp, iconSize: Dp, gradient: Brush) {
     }
 }
 
-/** «مکان جستجو: …» — یادآوری دامنه‌ی فعلی و راه دومی به فیلترها */
+/**
+ * «به نظر می‌رسد در همین استان هستید» — کارت کوچک زیر دکمه‌ی جستجو، فقط تا وقتی کاربر جواب نداده.
+ * جستجو همین حالا در کتابخانه‌های همین استان انجام می‌شود؛ با «همین است» کارت برای همیشه می‌رود و
+ * با «استان دیگری» شیت فیلترها باز می‌شود (و از آن پس مکان دستی می‌ماند).
+ */
 @Composable
-private fun ScopeCaption(text: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-        Text(
-            "مکان جستجو: $text",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            textAlign = TextAlign.Center
-        )
-        Icon(
-            Icons.Filled.ExpandMore,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
-        )
+private fun LocationHint(province: String, onConfirm: () -> Unit, onChange: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = scheme.secondaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, scheme.secondary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(
+                    Icons.Filled.LocationOn,
+                    contentDescription = null,
+                    tint = scheme.secondary,
+                    modifier = Modifier.padding(top = 2.dp).size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        "به نظر می‌رسد در $province هستید",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "جستجو فعلاً در کتابخانه‌های همین استان است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onChange) { Text("استان دیگری") }
+                Button(onClick = onConfirm) { Text("همین است") }
+            }
+        }
     }
 }
 

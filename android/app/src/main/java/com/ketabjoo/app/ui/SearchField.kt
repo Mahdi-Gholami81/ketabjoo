@@ -22,7 +22,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.ketabjoo.app.data.hasCustomFilters
 import com.ketabjoo.app.data.showsRecentHistory
 
 /**
@@ -112,9 +110,9 @@ fun rememberSearchBox(state: AppState): SearchBox {
 }
 
 /**
- * کادر جستجو: بدون راهنمایی اضافه، فقط «نام کتاب…».
- * در انتهای کادر (سمت چپ در راست‌به‌چپ): دکمه‌ی پاک‌کردن — فقط وقتی متنی هست — و کنترل یکپارچه‌ی
- * جستجو + تنظیمات پیشرفته. هر دو در یک ردیف می‌نشینند تا روی هم نیفتند.
+ * کادر جستجو: بدون راهنمایی اضافه، فقط «نام کتاب…». در انتهای کادر (سمت چپ در راست‌به‌چپ)
+ * فقط دکمه‌ی پاک‌کردن هست و آن هم فقط وقتی متنی هست — جستجو با کلید کیبورد یا دکمه‌ی کنار کادر،
+ * و فیلترها از دکمه‌ی خانه یا چیپ مکان کنار عنوان نتایج. این‌طور نوار بالا فقط عبارت جستجو را نشان می‌دهد.
  */
 @Composable
 fun SearchField(
@@ -130,22 +128,10 @@ fun SearchField(
         shape = RoundedCornerShape(28.dp),
         placeholder = { Text("نام کتاب…", style = MaterialTheme.typography.bodyMedium) },
         trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.query.isNotEmpty()) {
-                    IconButton(onClick = { box.clear() }) {
-                        Icon(Icons.Filled.Close, contentDescription = "پاک کردن", modifier = Modifier.size(20.dp))
-                    }
+            if (state.query.isNotEmpty()) {
+                IconButton(onClick = { box.clear() }) {
+                    Icon(Icons.Filled.Close, contentDescription = "پاک کردن", modifier = Modifier.size(20.dp))
                 }
-                SearchFilterButton(
-                    onSearch = { box.submit() },
-                    onFilters = {
-                        box.dismiss()
-                        state.openFilters()
-                    },
-                    modifier = Modifier.width(92.dp),
-                    compact = true,
-                    filtersActive = hasCustomFilters(state.filters),
-                )
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

@@ -175,6 +175,15 @@ class LocationTest {
     }
 
     @Test
+    fun chipLabel_isShort() {
+        val provinces = listOf(DropdownItem(ALL, "همه استان ها"), DropdownItem("10031", "استان قم"))
+        val cities = listOf(DropdownItem(ALL, "همه شهرها"), DropdownItem("11284", "قم"))
+        assertEquals("کل کشور", scopeChipLabel(Filters(), provinces, cities))
+        assertEquals("استان قم", scopeChipLabel(Filters(ostan = "10031"), provinces, cities))
+        assertNotNull(scopeChipLabel(Filters(ostan = "10031"), provinces, cities))
+    }
+
+    @Test
     fun filtersWithAProvince_alwaysShowTheDot() {
         assertTrue(hasCustomFilters(Filters(ostan = "10031")))
         assertFalse(hasCustomFilters(Filters()))

@@ -35,6 +35,10 @@ fun scopeLabel(f: Filters, ostans: List<DropdownItem>, cities: List<DropdownItem
     }
 }
 
+/** برچسب کوتاه مکان برای چیپ کنار عنوان نتایج: «کل کشور» یا همان برچسب استان/شهر */
+fun scopeChipLabel(f: Filters, ostans: List<DropdownItem>, cities: List<DropdownItem>): String =
+    if (f.wholeCountry) "کل کشور" else scopeLabel(f, ostans, cities)
+
 /** آیا کاربر فیلتری را از پیش‌فرض عوض کرده است؟ (نقطه‌ی روی دکمه‌ی فیلترها) */
 fun hasCustomFilters(f: Filters): Boolean = f.copy(query = "") != Filters()
 

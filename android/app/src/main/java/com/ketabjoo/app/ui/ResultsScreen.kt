@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,12 +27,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,8 +47,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.ketabjoo.app.data.scopeLabel
+import com.ketabjoo.app.data.scopeChipLabel
 import kotlinx.coroutines.flow.filter
 
 /**
@@ -86,7 +91,7 @@ fun ResultsScreen(state: AppState) {
                     )
                 }
                 Spacer(Modifier.width(4.dp))
-                // کنترل جستجو + تنظیمات پیشرفته داخل خود کادر است
+                // نوار بالا فقط عبارت جستجو را نشان می‌دهد؛ فیلترها از چیپ مکان کنار عنوان نتایج
                 SearchField(box, Modifier.weight(1f))
             }
         }
@@ -110,15 +115,61 @@ fun ResultsScreen(state: AppState) {
     }
 }
 
+/**
+ * عنوان نتایج: شمار نتیجه و عبارت، و کنارش چیپ مکان جستجو — تنها راه فیلترها از این صفحه.
+ * مکان فعلی (کل کشور، استان یا شهر) را می‌گوید و لمسش شیت فیلترها را باز می‌کند.
+ */
 @Composable
 private fun ResultsTitle(state: AppState) {
-    val scope = if (state.filters.wholeCountry) "" else " — ${scopeLabel(state.filters, state.ostans, state.cities)}"
-    Text(
-        "${faNum(state.total)} نتیجه برای «${state.lastQuery}»$scope",
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
-    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "${faNum(state.total)} نتیجه برای «${state.lastQuery}»",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Spacer(Modifier.width(10.dp))
+        ScopeChip(
+            label = scopeChipLabel(state.filters, state.ostans, state.cities),
+            onClick = { state.openFilters() }
+        )
+    }
+}
+
+/** چیپ کوچک مکان با فلش: لمسش فیلترها را باز می‌کند */
+@Composable
+private fun ScopeChip(label: String, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = primary.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, primary.copy(alpha = 0.28f))
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.LocationOn, contentDescription = null, tint = primary, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = primary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = primary, modifier = Modifier.size(16.dp))
+        }
+    }
 }
 
 /** چند کارت مانده به انتها صفحه‌ی بعد خواسته می‌شود تا کاربر هیچ‌وقت به ته فهرست نرسد */
