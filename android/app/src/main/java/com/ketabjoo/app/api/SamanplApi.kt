@@ -6,7 +6,9 @@ import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.CopyInfo
 import com.ketabjoo.app.model.DropdownItem
 import com.ketabjoo.app.model.Filters
+import com.ketabjoo.app.model.ALL
 import com.ketabjoo.app.model.LibraryRef
+import com.ketabjoo.app.model.PlaceScan
 import com.ketabjoo.app.model.SearchResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -37,6 +39,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -367,6 +370,27 @@ object SamanplApi {
             }
             out
         }
+
+    /** نشست سامانه با درخواست‌های هم‌زمان زیاد کند می‌شود؛ جستجوی سراسری هم حداکثر ۳تا ۳تا می‌پرسد */
+    private const val SCAN_CONCURRENCY = 3
+
+    /**
+     * کتاب را در هر یک از [places] بررسی می‌کند، حداکثر ۳ درخواست هم‌زمان.
+     * [within] تهی یعنی [places] استان‌اند (هر استان با همه‌ی شهرهایش)؛ وگرنه شهرهای استان [within] هستند.
+     * درخواست ناموفق به‌جای خطا، مکانی با کتابخانه‌های null برمی‌گرداند تا بقیه‌ی جستجو کامل بماند.
+     */
+    suspend fun scanPlaces(
+        recordNumber: Long,
+        places: List<DropdownItem>,
+        within: String? = null,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): List<PlaceScan> {
+        val done = AtomicInteger()
+        val results = mapConcurrent(places, SCAN_CONCURRENCY, onDone = { onProgress(done.incrementAndGet(), places.size) }) { place ->
+            if (within == null) librariesOf(recordNumber, place.id, ALL) else librariesOf(recordNumber, within, place.id)
+        }
+        return results.mapIndexed { i, libs -> PlaceScan(places[i], libs) }
+    }
 
     suspend fun copiesOf(recordNumber: Long, orgId: String): List<CopyInfo> =
         memo("copies:$recordNumber:$orgId", VOLATILE_TTL_MS) {
