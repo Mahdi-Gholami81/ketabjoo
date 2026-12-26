@@ -6,6 +6,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,10 +24,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import coil.compose.AsyncImage
 import com.ketabjoo.app.api.SamanplApi
 import kotlinx.coroutines.CancellationException
@@ -198,4 +206,48 @@ fun InfoRow(label: String, value: String) {
             modifier = Modifier.weight(1f)
         )
     }
+}
+
+/* ---------- هدری که با اسکرول جمع می‌شود ---------- */
+
+/** حرکتی کمتر از این نادیده گرفته می‌شود تا لرزش انگشت هدر را ولم نکند */
+private const val SCROLL_SLOP = 6f
+
+/**
+ * هدر صفحه با اسکرول به پایین جمع می‌شود و با اسکرول به بالا (یا رسیدن به ابتدای فهرست) برمی‌گردد،
+ * تا کادر جستجو جلوی دیدن کتاب‌ها را نگیرد. [connection] را با `Modifier.nestedScroll` به همان چیزی بدهید
+ * که اسکرول می‌شود. در انتهای فهرست هدر جمع نمی‌شود: چیزی برای دیدن نیست که زیرش پنهان بماند.
+ */
+class HideOnScrollState internal constructor(private val listState: LazyListState) {
+    var hidden by mutableStateOf(false)
+        private set
+
+    fun show() { hidden = false }
+
+    internal val connection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            val dy = available.y
+            when {
+                dy < -SCROLL_SLOP && listState.canScrollForward -> hidden = true
+                dy > SCROLL_SLOP -> hidden = false
+            }
+            return Offset.Zero
+        }
+    }
+}
+
+@Composable
+fun rememberHideOnScroll(listState: LazyListState): HideOnScrollState {
+    val holder = remember(listState) { HideOnScrollState(listState) }
+    // ابتدای فهرست: هدر همیشه پیدا باشد، حتی اگر کاربر با پرتاب به آنجا رسیده باشد
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
+            .collect { atTop -> if (atTop) holder.show() }
+    }
+    return holder
+}
+
+/** باز کردن یک نشانی در مرورگر */
+fun openUrl(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
