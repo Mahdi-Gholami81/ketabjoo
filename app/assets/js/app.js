@@ -2,31 +2,32 @@
 (() => {
   'use strict';
 
-  /* ---------- defaults (user spec) ---------- */
-  const DEFAULTS = {
-    orgType: '10000',   // نهاد کتابخانه‌های عمومی کشور
-    ostan:   '10031',   // استان قم
-    city:    '11284',   // شهر قم
-    lib:     '10101010',// همه کتابخانه ها
-    lang:    '10101010',// همه زبان ها
-    mat:     '10101010',// همه ماده ها
-    order:   'onvan_a', // عنوان — صعودی
-    field:   'b200_a',  // عنوان
-    match:   'like',
+  /* ---------- version and project (keep in step with android/app/build.gradle.kts) ---------- */
+  const APP_VERSION = '1.2.0';
+  const GITHUB = {
+    repo: 'https://github.com/Mahdi-Gholami81/ketabjoo',
+    releases: 'https://github.com/Mahdi-Gholami81/ketabjoo/releases',
+    issues: 'https://github.com/Mahdi-Gholami81/ketabjoo/issues',
+    latestApi: 'https://api.github.com/repos/Mahdi-Gholami81/ketabjoo/releases/latest',
   };
+
+  /* how many rows per page; the next pages arrive while scrolling */
+  const PAGE_SIZE = 20;
 
   const $ = (id) => document.getElementById(id);
   const els = {
     modeBadge: $('modeBadge'), hero: $('hero'), form: $('searchForm'),
     searchWrap: $('searchWrap'), suggest: $('suggest'), query: $('queryInput'), btnSearch: $('btnSearch'),
-    btnAdvanced: $('btnAdvanced'), advancedPanel: $('advancedPanel'),
+    btnClear: $('btnClear'),
+    btnFilters: $('btnFilters'), scopeCaption: $('scopeCaption'), scopeText: $('scopeText'), advancedPanel: $('advancedPanel'),
+    btnApplyFilters: $('btnApplyFilters'), btnResetFilters: $('btnResetFilters'),
     fOrgType: $('fOrgType'), fOstan: $('fOstan'), fCity: $('fCity'), fLib: $('fLib'),
     fLang: $('fLang'), fMat: $('fMat'), fField: $('fField'), fMatch: $('fMatch'), fOrder: $('fOrder'),
     resultsSection: $('resultsSection'), resultsInfo: $('resultsInfo'),
     cards: $('cards'), emptyState: $('emptyState'), errorState: $('errorState'),
-    errorMsg: $('errorMsg'), btnRetry: $('btnRetry'), pager: $('pager'), pageSize: $('pageSize'),
+    errorMsg: $('errorMsg'), btnRetry: $('btnRetry'), loadMore: $('loadMore'),
     brandBtn: $('brandBtn'), topbarSearch: $('topbarSearch'),
-    heroFormSlot: $('heroFormSlot'), heroAdvSlot: $('heroAdvSlot'),
+    heroFormSlot: $('heroFormSlot'),
     drawer: $('drawer'),
     drawerClose: $('drawerClose'), drawerContent: $('drawerContent'),
     paneBook: $('paneBook'), paneLib: $('paneLib'), paneLibBody: $('paneLibBody'), libBack: $('libBack'),
@@ -34,12 +35,17 @@
     savedSection: $('savedSection'), savedInfo: $('savedInfo'),
     savedCards: $('savedCards'), savedEmpty: $('savedEmpty'),
     toast: $('toast'),
+    btnAbout: $('btnAbout'), aboutDialog: $('aboutDialog'), aboutVersion: $('aboutVersion'),
+    aboutUpdatePill: $('aboutUpdatePill'), aboutUpdateText: $('aboutUpdateText'), btnCheckUpdate: $('btnCheckUpdate'),
   };
+
+  const ALL = KJ_CORE.ALL;
 
   const state = {
     view: 'home',          // 'home' | 'results' | 'saved'
-    page: 1, pageSize: 10, total: 0, lastQuery: '',
+    page: 0, total: 0, lastQuery: '',
     loading: false, searchSeq: 0, abort: null,
+    loadingMore: false, endReached: false, loadMoreFailed: false,
     selectedRec: null,
     selectedTitle: '',
     openLib: null,           // library whose holdings pane is open
@@ -52,17 +58,6 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-
-  function fillSelect(sel, items, preferred) {
-    sel.innerHTML = '';
-    for (const it of items) {
-      const o = document.createElement('option');
-      o.value = it.id; o.textContent = it.name;
-      sel.appendChild(o);
-    }
-    const val = preferred && items.some(i => i.id === preferred) ? preferred : (items[0] && items[0].id);
-    if (val) sel.value = val;
-  }
 
   function hashHue(str) {
     let h = 0;
@@ -93,15 +88,16 @@
     return `background-image:url('${COVER_PATTERN}'),linear-gradient(140deg,hsl(${hue} 62% 46%),hsl(${hue2} 58% 30%))`;
   }
 
-  /* ---------- books saved on this device ---------- */
-  const LS_BOOKMARKS = 'kj_bookmarks_v1';
-
+  /* ---------- local storage ---------- */
   const readJson = (key, fallback) => {
     try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch (_) { return fallback; }
   };
   const writeJson = (key, value) => {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* private mode or full storage */ }
   };
+
+  /* ---------- books saved on this device ---------- */
+  const LS_BOOKMARKS = 'kj_bookmarks_v1';
 
   /** newest first */
   let bookmarks = readJson(LS_BOOKMARKS, []).filter((b) => b && b.r);
@@ -155,7 +151,7 @@
       else if (ch === '\u0622' || ch === '\u0623' || ch === '\u0625') out += '\u0627';   // آ أ إ → ا
       else if (code >= 0x06F0 && code <= 0x06F9) out += String(code - 0x06F0);      // ۰–۹
       else if (code >= 0x0660 && code <= 0x0669) out += String(code - 0x0660);      // ٠–٩
-      else if (code === 0x200C || (code >= 0x200D && code <= 0x200F) ||
+      else if (ch === 0x200C || (code >= 0x200D && code <= 0x200F) ||
                (code >= 0x202A && code <= 0x202E) || (code >= 0x2066 && code <= 0x2069)) continue;
       else out += /\s/.test(ch) ? ' ' : ch.toLowerCase();
     }
@@ -226,7 +222,7 @@
     els.query.value = q;
     els.query.blur();
     hideSuggestions();
-    runSearch(1);
+    runSearch(q);
   }
 
   function moveSuggest(dir) {
@@ -249,11 +245,14 @@
     hideSuggestions();
   }
 
+  /** the clear button is only there while there is something to clear */
+  const syncClear = () => els.btnClear.classList.toggle('hidden', !els.query.value);
+
   els.query.addEventListener('focus', renderSuggestions);
   /* the box is often focused already (auto-focus on the home page): a click on a focused box
      fires no focus event, so the list has to be asked for here too */
   els.query.addEventListener('click', renderSuggestions);
-  els.query.addEventListener('input', renderSuggestions);
+  els.query.addEventListener('input', () => { renderSuggestions(); syncClear(); });
   els.query.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       /* a browser wipes a search box on Escape; the typed text must stay */
@@ -288,6 +287,13 @@
     const item = e.target.closest('.suggest-item');
     if (item) pickSuggestion(suggestItems[+item.dataset.i]);
   });
+  /* clear the text and stay in the box, ready for the next query */
+  els.btnClear.addEventListener('click', () => {
+    els.query.value = '';
+    syncClear();
+    els.query.focus();
+    renderSuggestions();
+  });
 
   /* ---------- short message at the bottom of the page ---------- */
   let toastTimer = null;
@@ -301,21 +307,143 @@
     if (btn) btn.addEventListener('click', () => { els.toast.classList.remove('show'); action(); }, { once: true });
   }
 
-  /* ---------- advanced panel ---------- */
-  function setAdvanced(open) {
-    els.btnAdvanced.classList.toggle('open', open);
-    els.btnAdvanced.setAttribute('aria-expanded', String(open));
-    els.advancedPanel.hidden = false; // keep in flow; animate via max-height
-    els.advancedPanel.classList.toggle('open', open);
+  /* ---------- filters: an applied snapshot + a draft in the panel ---------- */
+  const LS_FILTERS = 'kj_filters_v1';
+  /* what the current results were built with; `filters.ostan`/`filters.city` is the place every
+     library lookup uses (card counts, the book panel) */
+  let filters = KJ_CORE.normalizeFilters(readJson(LS_FILTERS, null));
+  let panelOpen = false;
+  let metaSeq = 0;                 // a newer cascade invalidates the older one
+
+  const FILTER_SELECTS = {
+    orgType: 'fOrgType', ostan: 'fOstan', city: 'fCity', lib: 'fLib',
+    lang: 'fLang', mat: 'fMat', order: 'fOrder', field: 'fField', match: 'fMatch',
+  };
+
+  /* each dependent list belongs to a parent select; changing the parent reloads the chain below it.
+     `key` is the filter the list fills, so a saved set can name the value it wants back */
+  const CHAIN = {
+    ostans: { key: 'ostan', sel: () => els.fOstan, parent: () => els.fOrgType.value, load: (p) => listOstans(p), next: 'cities' },
+    cities: { key: 'city', sel: () => els.fCity, parent: () => els.fOstan.value, load: (p) => listCities(p), next: 'libs' },
+    libs: { key: 'lib', sel: () => els.fLib, parent: () => els.fCity.value, load: (p) => listLibs(p), next: null },
+    fields: { key: 'field', sel: () => els.fField, parent: () => els.fMat.value, load: (p) => listFields(p), next: null },
+  };
+
+  function fillSelect(sel, items, preferred) {
+    sel.innerHTML = '';
+    for (const it of items) {
+      const o = document.createElement('option');
+      o.value = it.id; o.textContent = it.name;
+      sel.appendChild(o);
+    }
+    sel.value = KJ_CORE.pickId(items, preferred);
   }
-  els.btnAdvanced.addEventListener('click', () => setAdvanced(!els.advancedPanel.classList.contains('open')));
+
+  const optionsOf = (sel) => Array.from(sel.options, (o) => ({ id: o.value, name: o.textContent }));
+
+  /** the draft, read from the selects */
+  const selectValues = () => {
+    const out = {};
+    for (const [key, id] of Object.entries(FILTER_SELECTS)) out[key] = els[id].value;
+    return out;
+  };
+
+  /** puts `values` into the selects where the option exists (a missing option leaves the select alone) */
+  function setSelects(values) {
+    for (const [key, id] of Object.entries(FILTER_SELECTS)) {
+      const sel = els[id];
+      if (optionsOf(sel).some((o) => o.id === values[key])) sel.value = values[key];
+    }
+  }
+
+  const sameFilters = (a, b) => JSON.stringify(KJ_CORE.normalizeFilters(a)) === JSON.stringify(KJ_CORE.normalizeFilters(b));
+
+  /**
+   * Reloads the dependent lists from `from` downwards. In each step the value on screen is kept
+   * when it is still in the fresh list, so changing the province moves the city onto «all cities»
+   * at worst — never back onto a default. When a saved set (`wanted`) is being put back, its
+   * value wins over whatever the select shows: the select may still hold a placeholder because
+   * the real list arrives only now.
+   */
+  async function chain(from, seq, wanted) {
+    for (let key = from; key; key = CHAIN[key].next) {
+      const step = CHAIN[key];
+      const sel = step.sel();
+      sel.disabled = true;                       // the old list is stale: not pickable meanwhile
+      let items = null;
+      try { items = await step.load(step.parent()); } catch (_) { /* network: keep the old list */ }
+      if (seq !== metaSeq) return;               // superseded: a newer chain owns the lists now
+      sel.disabled = false;
+      const preferred = wanted && wanted[step.key] ? wanted[step.key] : sel.value;
+      if (items && items.length) fillSelect(sel, items, preferred);
+    }
+  }
+
+  /** starts fresh chains (and cancels the authority of the older ones); resolves when they are done */
+  function startChains(keys, wanted = null) {
+    const seq = ++metaSeq;
+    for (const sel of [els.fOstan, els.fCity, els.fLib, els.fField]) sel.disabled = false;
+    return Promise.all(keys.map((k) => chain(k, seq, wanted)));
+  }
+
+  els.fOrgType.addEventListener('change', () => { startChains(['ostans']); });
+  els.fOstan.addEventListener('change', () => { startChains(['cities']); });
+  els.fCity.addEventListener('change', () => { startChains(['libs']); });
+  els.fMat.addEventListener('change', () => { startChains(['fields']); });
+
+  function applyFilters() {
+    filters = KJ_CORE.normalizeFilters(selectValues());
+    writeJson(LS_FILTERS, filters);
+    syncFilterIndicators();
+  }
+
+  /** the caption under the search box and the dot on the settings tag follow the applied filters */
+  function syncFilterIndicators() {
+    els.scopeText.textContent = 'مکان جستجو: ' + KJ_CORE.scopeLabel(filters, optionsOf(els.fOstan), optionsOf(els.fCity));
+    els.btnFilters.classList.toggle('active', KJ_CORE.hasCustomFilters(filters));
+  }
+
+  /**
+   * Opens or closes the advanced panel. Opening lines the lists up with the applied filters (they
+   * may belong to an earlier draft); closing without «اعمال» throws the draft away the same way.
+   */
+  function setAdvanced(open) {
+    if (open || !sameFilters(selectValues(), filters)) {
+      setSelects(filters);
+      startChains(['ostans', 'fields'], filters);
+    }
+    panelOpen = open;
+    els.advancedPanel.hidden = false; // keep in flow; animate via max-height
+    for (const b of [els.btnFilters, els.scopeCaption]) {
+      b.classList.toggle('open', open);
+      b.setAttribute('aria-expanded', String(open));
+    }
+    els.advancedPanel.classList.toggle('open', open);
+    if (open) {
+      els.btnApplyFilters.textContent = (clean(els.query.value) || state.lastQuery) ? 'اعمال و جستجو' : 'اعمال';
+      showHeader();
+    }
+  }
+  const advancedIsOpen = () => els.advancedPanel.classList.contains('open');
+
+  els.btnFilters.addEventListener('click', () => setAdvanced(!advancedIsOpen()));
+  els.scopeCaption.addEventListener('click', () => setAdvanced(!advancedIsOpen()));
+  els.btnApplyFilters.addEventListener('click', () => {
+    applyFilters();
+    setAdvanced(false);
+    const q = clean(els.query.value) || state.lastQuery;
+    if (q) runSearch(q);
+  });
+  els.btnResetFilters.addEventListener('click', () => {
+    setSelects(KJ_CORE.DEFAULT_FILTERS);
+    startChains(['ostans', 'fields'], KJ_CORE.DEFAULT_FILTERS);
+  });
 
   /* ---------- views: outside home the search box lives in the header ---------- */
   function mountSearchInHeader() {
     if (document.body.classList.contains('search-mode')) return;
     document.body.classList.add('search-mode');
     els.topbarSearch.appendChild(els.searchWrap);
-    els.topbarSearch.appendChild(els.btnAdvanced);
     els.topbarSearch.appendChild(els.advancedPanel);
   }
 
@@ -326,8 +454,7 @@
     if (countObserver) countObserver.disconnect();
     state.view = 'home';
     document.body.classList.remove('search-mode');
-    els.heroFormSlot.appendChild(els.searchWrap);
-    els.heroAdvSlot.appendChild(els.btnAdvanced);
+    els.heroFormSlot.insertBefore(els.searchWrap, els.scopeCaption);
     els.hero.appendChild(els.advancedPanel);
     els.resultsSection.classList.add('hidden');
     els.savedSection.classList.add('hidden');
@@ -338,6 +465,7 @@
     els.resultsInfo.textContent = '…';
     setAdvanced(false);
     hideSuggestions();
+    showHeader();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(focusQuery, 350);
   }
@@ -354,42 +482,31 @@
     renderSaved();
     els.savedSection.classList.remove('hidden');
     setAdvanced(false);
+    showHeader();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   els.brandBtn.addEventListener('click', showHome);
   els.btnSaved.addEventListener('click', showSaved);
 
-  /* ---------- cascading selects ---------- */
-  async function loadOstans(preferred = DEFAULTS.ostan) {
-    fillSelect(els.fOstan, await listOstans(els.fOrgType.value), preferred);
-    await loadCities();
-  }
-  async function loadCities(preferred = DEFAULTS.city) {
-    fillSelect(els.fCity, await listCities(els.fOstan.value), preferred);
-    await loadLibs();
-  }
-  async function loadLibs(preferred = DEFAULTS.lib) {
-    fillSelect(els.fLib, await listLibs(els.fCity.value), preferred);
-  }
-  async function loadFields(preferred = DEFAULTS.field) {
-    fillSelect(els.fField, await listFields(els.fMat.value), preferred);
-  }
-
-  els.fOrgType.addEventListener('change', () => { loadOstans().catch(console.error); });
-  els.fOstan.addEventListener('change', () => { loadCities().catch(console.error); });
-  els.fCity.addEventListener('change', () => { loadLibs().catch(console.error); });
-  els.fMat.addEventListener('change', () => { loadFields().catch(console.error); });
-
-  /* ---------- filters snapshot ---------- */
-  function currentFilters(query) {
-    return {
-      orgType: els.fOrgType.value, ostan: els.fOstan.value, city: els.fCity.value,
-      lib: els.fLib.value, lang: els.fLang.value, mat: els.fMat.value,
-      order: els.fOrder.value, field: els.fField.value, match: els.fMatch.value,
-      query,
-    };
-  }
+  /* ---------- the bar steps aside while the results are read ---------- */
+  /* scrolling down slides the bar (search box included) out of the way; scrolling up, reaching the
+     top, or opening something that hangs from the bar brings it back. A merely focused box does not
+     count: after a search from the keyboard the box keeps the focus and the bar must still step aside */
+  let lastScrollY = window.scrollY;
+  const barMustStay = () => document.body.classList.contains('drawer-open') || advancedIsOpen()
+    || !els.suggest.classList.contains('hidden');
+  const showHeader = () => document.body.classList.remove('header-hidden');
+  /* decided right in the scroll event: two reads and a class, too little to need a frame */
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY;
+    const dy = y - lastScrollY;
+    lastScrollY = y;
+    if (barMustStay() || y <= 4) { showHeader(); return; }
+    if (dy > 14) document.body.classList.add('header-hidden');
+    else if (dy < -14) showHeader();
+  }, { passive: true });
+  els.query.addEventListener('focus', showHeader);
 
   /* ---------- rendering ---------- */
   function skeletonCards(n = 6) {
@@ -433,29 +550,43 @@
       </article>`;
   }
 
-  /** fills a card grid and wires what the cards need (fallbacks, library counts, save state) */
-  function paintCards(container, rows) {
-    container.innerHTML = rows.map(cardHtml).join('');
-    /* graceful fallbacks: broken real cover → generated cover, broken icon → built-in glyph.
-       once a real cover loads, the generated letter underneath is hidden */
-    for (const img of container.querySelectorAll('img.cover-img')) {
-      const cover = img.closest('.cover');
-      img.addEventListener('load', () => cover && cover.classList.add('has-img'), { once: true });
-      img.addEventListener('error', () => img.remove(), { once: true });
-      if (img.complete && img.naturalWidth > 0 && cover) cover.classList.add('has-img');
-    }
-    for (const img of container.querySelectorAll('img.mat-icon')) {
-      img.addEventListener('error', () => {
-        if (img.dataset.fallback) { img.style.display = 'none'; return; }
-        img.dataset.fallback = '1';
-        img.src = FALLBACK_ICON;
-      }, { once: true });
-    }
-    /* library counts only for cards that are (about to be) on screen */
-    for (const card of container.querySelectorAll('.card[data-rec]')) {
+  /** wires what fresh cards need: image fallbacks, library counts, save state */
+  function wireCards(cards) {
+    for (const card of cards) {
+      /* graceful fallbacks: broken real cover → generated cover, broken icon → built-in glyph.
+         once a real cover loads, the generated letter underneath is hidden */
+      const img = card.querySelector('img.cover-img');
+      if (img) {
+        img.addEventListener('load', () => card.classList.add('has-img'), { once: true });
+        img.addEventListener('error', () => img.remove(), { once: true });
+        if (img.complete && img.naturalWidth > 0) card.classList.add('has-img');
+      }
+      const icon = card.querySelector('img.mat-icon');
+      if (icon) {
+        icon.addEventListener('error', () => {
+          if (icon.dataset.fallback) { icon.style.display = 'none'; return; }
+          icon.dataset.fallback = '1';
+          icon.src = FALLBACK_ICON;
+        }, { once: true });
+      }
+      /* library counts only for cards that are (about to be) on screen */
       if (countObserver) countObserver.observe(card); else fetchLibCount(card, card.dataset.rec);
     }
     syncSaveButtons();
+  }
+
+  function paintCards(container, rows) {
+    container.innerHTML = rows.map(cardHtml).join('');
+    wireCards(Array.from(container.querySelectorAll('.card[data-rec]')));
+  }
+
+  /** appends the next page without touching the cards already on screen */
+  function appendCards(container, rows) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = rows.map((r, i) => cardHtml(r, i)).join('');
+    const added = Array.from(tpl.content.querySelectorAll('.card[data-rec]'));
+    container.appendChild(tpl.content);
+    wireCards(added);
   }
 
   /* With a page size of 100 the old code fired 100 library requests at once. Cards now ask for
@@ -470,24 +601,26 @@
       }, { rootMargin: '300px' })
     : null;
 
-  const renderRows = (rows) => paintCards(els.cards, rows);
-
   async function fetchLibCount(card, rec) {
     try {
-      const libs = await librariesOf(rec, els.fOstan.value, els.fCity.value);
+      const libs = await librariesOf(rec, filters.ostan, filters.city);
       setLibCountLabel(card, libs.length);
     } catch (_) {
       /* a failed request is "unknown", not "not in any library" */
-      if (card.isConnected) card.querySelector('.lib-count').textContent = 'کتابخانه‌ها: نامشخص';
+      const label = card.querySelector('.lib-count');
+      if (label && card.isConnected) label.textContent = 'کتابخانه‌ها: نامشخص';
     }
   }
 
   function setLibCountLabel(card, n) {
     const label = card.querySelector('.lib-count');
     if (!label || !card.isConnected) return;
+    /* not here? offer to look in other cities — unless "here" already is the whole country */
+    const elsewhere = n === 0 && !KJ_CORE.isWholeCountry(filters);
     label.textContent = n > 0
       ? `موجود در ${fa(n)} کتابخانه`
-      : 'در کتابخانه‌ها موجود نیست';
+      : (elsewhere ? 'در این مکان نیست — جستجو در شهرهای دیگر' : 'در کتابخانه‌های کشور موجود نیست');
+    label.classList.toggle('elsewhere', elsewhere);
     card.classList.toggle('zero-libs', n === 0);
   }
 
@@ -515,7 +648,7 @@
 
   function renderSaved() {
     currentRows = bookmarks.map(savedRow);
-    els.savedInfo.innerHTML = `${fa(currentRows.length)} کتاب ذخیره‌شده`;
+    els.savedInfo.textContent = `${fa(currentRows.length)} کتاب ذخیره‌شده`;
     els.savedEmpty.classList.toggle('hidden', currentRows.length > 0);
     paintCards(els.savedCards, currentRows);
   }
@@ -523,6 +656,7 @@
   /* ---------- details drawer: level 1 = the book, level 2 = holdings of one library ---------- */
   const LIB_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6.5 10h-2v7h2v-7zm6 0h-2v7h2v-7zm8.5 9H2v2h19v-2zm-2.5-9h-2v7h2v-7zm-7-6.74L16.71 6H6.29l5.21-2.74m0-2.26L2 6v2h19V6l-9.5-5z"/></svg>';
   const CHEV_NEXT = '<svg class="chev" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.41 1.41l4.59-4.59a1 1 0 0 0 0-1.41L10.7 6.7a1 1 0 0 0-1.41 0z"/></svg>';
+  const CHEV_BACK = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M14.71 6.71a1 1 0 0 0-1.41 0L8.59 11.4a1 1 0 0 0 0 1.41l4.7 4.7a1 1 0 0 0 1.41-1.41L10.83 12l3.88-3.88a1 1 0 0 0 0-1.41z"/></svg>';
   const PIN_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z"/></svg>';
   /* colour legend like the catalog itself: green = present & borrowable, pink = no loan permission, blue = missing */
   const LEGEND = `
@@ -576,6 +710,7 @@
     const title = clean(row.Titles) || 'بدون عنوان';
     const creator = clean(row.Creators).replace(/^اثر\s+/, '') || '';
     const coverReal = esc(coverUrl(row.RecordNumber));
+    const whole = KJ_CORE.isWholeCountry(filters);
     return `
       <div class="drawer-head">
         <div class="cover cover-lg" style="${coverStyle(title)}">
@@ -596,6 +731,9 @@
         </div>
       </details>
       <div class="avail-banner" data-banner hidden></div>
+      <div class="finder-entry" data-finder-entry hidden>
+        <button type="button" class="btn-finder" data-finder-start>${PIN_ICON}<span>${whole ? 'نمایش کتابخانه‌ها بر اساس استان' : 'جستجو در شهرهای دیگر'}</span></button>
+      </div>
       <div class="drawer-libs" data-libs>
         <div class="libs-body-inline" data-drawer-libs>
           ${'<div class="lib-row-sk"><span class="sk"></span><span class="sk"></span></div>'.repeat(5)}
@@ -651,35 +789,261 @@
     for (const row of els.paneBook.querySelectorAll('.lib-row')) sumObserver.observe(row);
   }
 
+  const libsBox = () => els.paneBook.querySelector('[data-drawer-libs]');
+  const bannerEl = () => els.paneBook.querySelector('[data-banner]');
+  const finderEntry = () => els.paneBook.querySelector('[data-finder-entry]');
+
+  /** the libraries of the current place, or — while the finder is open — the finder itself */
   async function loadDrawerLibs(rec) {
-    const box = els.paneBook.querySelector('[data-drawer-libs]');
-    const banner = els.paneBook.querySelector('[data-banner]');
+    const box = libsBox();
     if (!box) return;
     try {
-      const libs = await librariesOf(rec, els.fOstan.value, els.fCity.value);
+      const libs = await librariesOf(rec, filters.ostan, filters.city);
       if (state.selectedRec !== rec) return; // drawer switched meanwhile
       const sorted = [...libs].sort((a, b) => PERSIAN_COLLATOR.compare(a.name, b.name));
+      const whole = KJ_CORE.isWholeCountry(filters);
+      const banner = bannerEl();
+      if (banner && sorted.length) {
+        banner.hidden = false;
+        banner.innerHTML = `${LIB_ICON}<div><b>موجود در ${fa(sorted.length)} کتابخانه</b>` +
+          `<small>${whole ? 'در سراسر کشور' : 'در مکان انتخاب‌شده'} — برای دیدن نسخه‌های هر کتابخانه، روی نامش کلیک کنید.</small></div>`;
+      }
+      const entry = finderEntry();
+      if (entry) entry.hidden = false;
+      if (finder && finder.phase !== 'idle') { renderFinder(); return; }
       if (!sorted.length) {
-        box.innerHTML = '<div class="libs-none">در کتابخانه‌های انتخاب‌شده موجود نیست.</div>';
+        box.innerHTML = '<div class="libs-none">در کتابخانه‌های این مکان موجود نیست.</div>';
+        /* not here? ask the whole country right away (one request) so the hint is ready */
+        if (!whole) startFinder();
       } else {
         box.innerHTML = `
           <div class="drawer-libs-title">کتابخانه‌ها</div>
           <div class="lib-rows">${libRowsHtml(sorted)}</div>`;
         observeSummaries(rec);
       }
-      if (banner) {
-        banner.hidden = false;
-        banner.innerHTML = `${LIB_ICON}<div><b>موجود در ${fa(sorted.length)} کتابخانه</b>` +
-          '<small>برای دیدن نسخه‌های هر کتابخانه، روی نامش کلیک کنید.</small></div>';
-      }
       /* the card badge follows the same answer */
       const card = /^\d+$/.test(rec) ? document.querySelector(`.card[data-rec="${rec}"]`) : null;
       if (card) setLibCountLabel(card, sorted.length);
     } catch (_) {
       if (state.selectedRec !== rec) return;
-      box.innerHTML = '<div class="libs-error"><span>دریافت کتابخانه‌ها ممکن نشد.</span>' +
+      box.innerHTML = '<div class="libs-error"><span>دریافت کتابخانه‌های این مکان ممکن نشد.</span>' +
         '<button type="button" class="btn-retry" data-retry-libs>تلاش دوباره</button></div>';
     }
+  }
+
+  /* ---------- find the book in other cities ---------- */
+  /* One request to the whole country says whether the book exists anywhere else; then (when the
+     user asks) the provinces are checked three at a time, and a province that is opened has its
+     cities checked. The current place is left out: its libraries are already in the list above. */
+  let finder = null;   // state of the "other cities" view for the open book
+
+  const finderFresh = (f, seq) => finder === f && f.seq === seq && state.selectedRec === f.rec;
+  const finderBox = () => libsBox();
+
+  async function startFinder() {
+    const f = finder;
+    if (!f) return;
+    const seq = ++f.seq;
+    Object.assign(f, { phase: 'checking', elsewhere: 0, provinces: [], failedProvinces: 0, done: 0, total: 0, openProvince: null, cities: null, failedCities: 0 });
+    renderFinder();
+    try {
+      const [all, here] = await Promise.all([
+        librariesEverywhere(f.rec),
+        KJ_CORE.isWholeCountry(filters) ? Promise.resolve([]) : librariesOf(f.rec, filters.ostan, filters.city),
+      ]);
+      if (!finderFresh(f, seq)) return;
+      const hereIds = new Set(here.map((l) => l.orgId));
+      f.elsewhere = all.filter((l) => !hereIds.has(l.orgId)).length;
+      f.phase = !all.length ? 'none' : (f.elsewhere ? 'hint' : 'only-here');
+    } catch (_) {
+      if (!finderFresh(f, seq)) return;
+      f.phase = 'failed';
+    }
+    renderFinder();
+  }
+
+  async function scanProvinces() {
+    const f = finder;
+    if (!f) return;
+    const seq = ++f.seq;
+    f.scanned = true;
+    Object.assign(f, { phase: 'scanning', done: 0, total: 0, openProvince: null, cities: null });
+    renderFinder();
+    try {
+      const all = await listOstans(filters.orgType);
+      if (!finderFresh(f, seq)) return;
+      const whole = KJ_CORE.isWholeCountry(filters);
+      const targets = all.filter((p) => p.id !== ALL && (whole || p.id !== filters.ostan));
+      f.total = targets.length;
+      const results = await scanPlaces(f.rec, targets, null, (done) => {
+        if (!finderFresh(f, seq)) return;
+        f.done = done;
+        renderFinder();
+      });
+      if (!finderFresh(f, seq)) return;
+      f.provinces = KJ_CORE.rankScans(results);
+      f.failedProvinces = results.filter((r) => r.libs === null).length;
+      // nothing answered at all: that is a network problem, not "not found"
+      f.phase = (!f.provinces.length && f.failedProvinces === targets.length) ? 'failed' : 'ready';
+    } catch (_) {
+      if (!finderFresh(f, seq)) return;
+      f.phase = 'failed';
+    }
+    renderFinder();
+  }
+
+  async function toggleProvince(id) {
+    const f = finder;
+    if (!f) return;
+    if (f.openProvince === id) {
+      f.seq++;
+      f.openProvince = null;
+      f.cities = null;
+      renderFinder();
+      return;
+    }
+    f.openProvince = id;
+    await loadCities(id);
+  }
+
+  /** checks every city of the open province (the library list of the province is the fallback) */
+  async function loadCities(id) {
+    const f = finder;
+    if (!f) return;
+    const seq = ++f.seq;
+    f.cities = undefined;            // undefined = loading, null = failed
+    f.failedCities = 0;
+    renderFinder();
+    try {
+      const all = await listCities(id);
+      if (!finderFresh(f, seq)) return;
+      const results = await scanPlaces(f.rec, all.filter((c) => c.id !== ALL), id);
+      if (!finderFresh(f, seq)) return;
+      f.cities = KJ_CORE.rankScans(results);
+      f.failedCities = results.filter((r) => r.libs === null).length;
+    } catch (_) {
+      if (!finderFresh(f, seq)) return;
+      f.cities = null;
+    }
+    renderFinder();
+  }
+
+  /**
+   * Entry point from the panel button. In a whole-country search the country-wide check has
+   * nothing to add (the book is known to exist), so it goes straight to the province grouping.
+   */
+  function launchFinder() {
+    if (KJ_CORE.isWholeCountry(filters)) scanProvinces(); else startFinder();
+  }
+
+  /** «تلاش دوباره» picks up from whichever step broke */
+  function finderRetry() {
+    if (!finder) return;
+    if (finder.scanned) scanProvinces(); else startFinder();
+  }
+
+  /** back to the libraries of the current place */
+  function closeFinder() {
+    const f = finder;
+    if (!f) return;
+    f.seq++;
+    f.phase = 'idle';
+    const banner = bannerEl();
+    if (banner) banner.hidden = false;
+    loadDrawerLibs(f.rec);
+  }
+
+  /** title bar of the finder view; in a whole-country search it is a grouping, not "elsewhere" */
+  const finderTitle = (whole) => '<div class="finder-head"><div class="drawer-libs-title">' +
+    (whole ? 'کتابخانه‌ها بر اساس استان' : 'کتابخانه‌های شهرهای دیگر') +
+    `</div><button type="button" class="finder-back" data-finder-close>${CHEV_BACK}<span>${whole ? 'بازگشت' : 'این مکان'}</span></button></div>`;
+  const finderStatus = (text) => `<div class="finder-status"><span class="spinner" aria-hidden="true"></span><span>${text}</span></div>`;
+  const finderNone = (text) => `<div class="libs-none" style="padding:14px 4px">${text}</div>`;
+  const finderError = (label, attr) => '<div class="libs-error"><span>دریافت ممکن نشد.</span>' +
+    `<button type="button" class="btn-retry" ${attr}>${label || 'تلاش دوباره'}</button></div>`;
+
+  /** draws the finder into the place of the library list */
+  function renderFinder() {
+    const f = finder;
+    if (!f) return;
+    const box = finderBox();
+    if (!box) return;
+    if (sumObserver) sumObserver.disconnect();
+    const banner = bannerEl();
+    if (banner) banner.hidden = true;
+    const entry = finderEntry();
+    if (entry) entry.hidden = true;
+    if (f.phase === 'idle') return;
+
+    const whole = KJ_CORE.isWholeCountry(filters);
+    let body = '';
+    switch (f.phase) {
+      case 'checking':
+        body = finderStatus('در حال بررسی کتابخانه‌های کل کشور…');
+        break;
+      case 'none':
+        body = finderNone('این کتاب در هیچ کتابخانه‌ای از کشور ثبت نشده است.');
+        break;
+      case 'only-here':
+        body = finderNone('این کتاب فقط در همین مکان انتخاب‌شده موجود است.');
+        break;
+      case 'failed':
+        body = finderError();
+        break;
+      case 'hint':
+        body = `<div class="finder-card"><p>${
+          whole ? `این کتاب در ${fa(f.elsewhere)} کتابخانه از سراسر کشور موجود است.`
+                : `در مکان فعلی موجود نیست، اما در ${fa(f.elsewhere)} کتابخانه‌ی دیگر کشور ثبت شده است.`
+        }</p><button type="button" class="btn-finder-go" data-finder-scan>${whole ? 'نمایش استان‌ها' : 'جستجو در شهرهای دیگر'}</button></div>`;
+        break;
+      case 'scanning':
+        body = `<p class="scan-note">${f.total ? `در حال بررسی استان‌ها… ${fa(f.done)} از ${fa(f.total)}` : 'در حال دریافت فهرست استان‌ها…'}</p>` +
+          `<div class="scan-bar"><i style="width:${f.total ? Math.round(100 * f.done / f.total) : 4}%"></i></div>`;
+        break;
+      case 'ready':
+        body = provincesHtml(f);
+        break;
+    }
+    box.innerHTML = finderTitle(whole) + body;
+  }
+
+  function provincesHtml(f) {
+    const total = f.provinces.reduce((n, p) => n + p.libs.length, 0);
+    let html = f.provinces.length
+      ? `<p class="finder-note">${fa(f.provinces.length)} استان، ${fa(total)} کتابخانه — انتخاب هر استان، شهرهایش را نشان می‌دهد</p>`
+      : finderNone('در استان دیگری پیدا نشد.');
+    if (f.failedProvinces) {
+      html += `<button type="button" class="link-btn" data-finder-retry>${fa(f.failedProvinces)} استان بررسی نشد — تلاش دوباره</button>`;
+    }
+    for (const p of f.provinces) {
+      const open = f.openProvince === p.place.id;
+      html += `
+        <button type="button" class="lib-row prov-row" data-province="${esc(p.place.id)}" aria-expanded="${open}">
+          <span class="lib-tile" style="--tile-h:${hashHue(p.place.name)}">${LIB_ICON}</span>
+          <span class="lib-text">
+            <span class="lib-name">${esc(p.place.name)}</span>
+            <span class="lib-sum">${fa(p.libs.length)} کتابخانه</span>
+          </span>
+          ${CHEV_NEXT}
+        </button>`;
+      if (open) html += citiesHtml(f, p);
+    }
+    return html;
+  }
+
+  function citiesHtml(f, province) {
+    if (f.cities === undefined) return finderStatus('در حال بررسی شهرهای این استان…');
+    if (f.cities === null) return finderError('تلاش دوباره', 'data-city-retry');
+    let html = f.failedCities
+      ? `<button type="button" class="link-btn" data-city-retry>${fa(f.failedCities)} شهر بررسی نشد — تلاش دوباره</button>`
+      : '';
+    /* no city came up with the book (or the province is not split into cities): the province's own list */
+    const groups = f.cities.length ? f.cities : [{ place: { id: '', name: '' }, libs: province.libs }];
+    for (const c of groups) {
+      if (c.place.id) html += `<div class="city-head">${PIN_ICON}<span>${esc(c.place.name)} — ${fa(c.libs.length)} کتابخانه</span></div>`;
+      html += `<div class="lib-rows finder-libs">${libRowsHtml(c.libs)}</div>`;
+    }
+    return html;
   }
 
   /* ---------- level 2: holdings of one library ---------- */
@@ -816,6 +1180,7 @@
       await new Promise((r) => setTimeout(r, 170));
       if (state.selectedRec !== rec) return; // another card was clicked meanwhile
     } else {
+      showHeader();                 // the panel hangs from the bar: both visible or neither
       els.drawer.classList.add('open');
       els.drawer.setAttribute('aria-hidden', 'false');
       els.drawer.inert = false;
@@ -824,6 +1189,8 @@
 
     closeLibraryPane();
     if (sumObserver) sumObserver.disconnect();
+    /* every opening starts the "other cities" view from scratch */
+    finder = { rec, phase: 'idle', seq: 0, scanned: false };
     els.paneBook.innerHTML = drawerHtml(row, null);
     syncSaveButtons();
     els.paneBook.classList.remove('swap-out');
@@ -833,10 +1200,9 @@
     /* real cover: hide the generated letter when it loads; drop img when it fails */
     const img = els.paneBook.querySelector('img.cover-img');
     if (img) {
-      const cover = img.closest('.cover');
-      img.addEventListener('load', () => cover && cover.classList.add('has-img'), { once: true });
+      img.addEventListener('load', () => img.closest('.cover')?.classList.add('has-img'), { once: true });
       img.addEventListener('error', () => img.remove(), { once: true });
-      if (img.complete && img.naturalWidth > 0 && cover) cover.classList.add('has-img');
+      if (img.complete && img.naturalWidth > 0) img.closest('.cover')?.classList.add('has-img');
     }
 
     /* the bibliographic record and the library list arrive independently */
@@ -845,7 +1211,7 @@
       const box = els.paneBook.querySelector(selector);
       if (box) box.innerHTML = html;
     };
-    detailsOf(rec, row.MaterialID, els.fOrgType.value).then((d) => {
+    detailsOf(rec, row.MaterialID, filters.orgType).then((d) => {
       patch('[data-details]', d ? detailRowsHtml(d) : '<div class="libs-none">جزئیات بیشتری برای این کتاب ثبت نشده است.</div>');
       patch('[data-chips]', chipsHtml(d, row));
     }, () => {
@@ -860,6 +1226,7 @@
     const focusWasInside = els.drawer.contains(document.activeElement);
     closeLibraryPane();
     if (sumObserver) sumObserver.disconnect();
+    if (finder) finder.seq++;            // whatever the finder was fetching is no longer shown
     els.drawer.classList.remove('open');
     els.drawer.setAttribute('aria-hidden', 'true');
     els.drawer.inert = true;
@@ -901,6 +1268,13 @@
   els.paneBook.addEventListener('click', (e) => {
     if (!state.selectedRec) return;
     if (e.target.closest('[data-retry-libs]')) { loadDrawerLibs(state.selectedRec); return; }
+    if (e.target.closest('[data-finder-start]')) { launchFinder(); return; }
+    if (e.target.closest('[data-finder-close]')) { closeFinder(); return; }
+    if (e.target.closest('[data-finder-scan]')) { scanProvinces(); return; }
+    if (e.target.closest('[data-finder-retry]')) { finderRetry(); return; }
+    const prov = e.target.closest('[data-province]');
+    if (prov) { toggleProvince(prov.dataset.province); return; }
+    if (e.target.closest('[data-city-retry]') && finder && finder.openProvince) { loadCities(finder.openProvince); return; }
     const row = e.target.closest('.lib-row[data-org]');
     if (row) openLibraryPane({ orgId: row.dataset.org, name: row.dataset.name }, row);
   });
@@ -920,45 +1294,14 @@
   }, { passive: false });
   /** Escape closes the top-most layer: the library pane first, then the book panel */
   function closeTopPanel() {
-    if (els.paneLib.classList.contains('open')) closeLibraryPane({ restoreFocus: true }); else closeDrawer();
+    if (els.paneLib.classList.contains('open')) closeLibraryPane({ restoreFocus: true });
+    else if (els.drawer.classList.contains('open')) closeDrawer();
+    else if (advancedIsOpen()) setAdvanced(false);
   }
-  /* the search box handles its own Escape (and keeps the typed text) */
+  /* the search box handles its own Escape (and keeps the typed text); the about dialog closes itself */
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || els.aboutDialog.open) return;
     closeTopPanel();
-  });
-
-  /* ---------- pager ---------- */
-  function renderPager() {
-    const pages = Math.max(1, Math.ceil(state.total / state.pageSize));
-    const cur = state.page;
-    const btn = (label, page, opts = {}) =>
-      `<button type="button" data-page="${page}" ${opts.disabled ? 'disabled' : ''} class="${opts.active ? 'active' : ''}">${label}</button>`;
-    const dots = '<span class="dots">…</span>';
-
-    let nums = [];
-    const win = 2;
-    for (let p = Math.max(1, cur - win); p <= Math.min(pages, cur + win); p++) {
-      nums.push(btn(fa(p), p, { active: p === cur }));
-    }
-    if (cur - win > 1) nums.unshift(dots);
-    if (cur - win > 2) nums.unshift(btn(fa(1), 1));
-    if (cur + win < pages) nums.push(dots);
-    if (cur + win < pages - 1) nums.push(btn(fa(pages), pages));
-
-    els.pager.innerHTML =
-      btn('اول', 1, { disabled: cur === 1 }) +
-      btn('قبلی', cur - 1, { disabled: cur === 1 }) +
-      nums.join('') +
-      btn('بعدی', cur + 1, { disabled: cur === pages }) +
-      btn('آخر', pages, { disabled: cur === pages });
-    els.pager.classList.toggle('hidden', pages <= 1);
-  }
-
-  els.pager.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-page]');
-    if (!b || b.disabled) return;
-    runSearch(parseInt(b.dataset.page, 10));
   });
 
   /* ---------- states ---------- */
@@ -966,7 +1309,7 @@
     els.resultsSection.classList.remove('hidden');
     els.emptyState.classList.toggle('hidden', which !== 'empty');
     els.errorState.classList.toggle('hidden', which !== 'error');
-    els.pager.classList.toggle('hidden', which !== 'results');
+    els.loadMore.classList.toggle('hidden', which !== 'results');
     if (which === 'empty' || which === 'error') els.cards.innerHTML = '';
   }
 
@@ -976,46 +1319,73 @@
     els.btnSearch.querySelector('span').textContent = on ? 'در حال جستجو…' : 'جستجو';
   }
 
-  /* ---------- search flow ---------- */
-  let currentRows = [];
+  /** the line under the last card: more on the way / retry / that was all */
+  function renderLoadMore() {
+    const el = els.loadMore;
+    if (state.loadingMore) {
+      el.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>کتاب‌های بیشتر…</span>';
+    } else if (state.loadMoreFailed) {
+      el.innerHTML = '<span>کتاب‌های بیشتر بارگذاری نشد</span><button type="button" class="btn-retry" data-retry-more>تلاش دوباره</button>';
+    } else if (state.endReached && currentRows.length > PAGE_SIZE) {
+      el.textContent = `همه‌ی ${fa(state.total)} نتیجه نمایش داده شد`;
+    } else {
+      el.innerHTML = '';
+    }
+  }
 
-  async function runSearch(page = 1) {
-    const query = clean(els.query.value);
+  /* ---------- search flow: page 1 now, the next pages while scrolling ---------- */
+  let currentRows = [];
+  const currentFilters = (query) => ({ ...filters, query });
+
+  async function runSearch(query) {
+    query = clean(query);
     if (!query) { els.query.focus(); return; }
+    /* searching with the panel open takes the selections on screen */
+    if (advancedIsOpen()) applyFilters();
     const seq = ++state.searchSeq;
     if (state.abort) state.abort.abort();   // the previous search is no longer wanted
     state.abort = new AbortController();
-    state.page = page;
-    state.pageSize = parseInt(els.pageSize.value, 10);
     state.lastQuery = query;
+    state.page = 0;
+    state.endReached = false;
+    state.loadMoreFailed = false;
+    state.loadingMore = false;
 
     state.view = 'results';
     mountSearchInHeader();     /* the search box moves into the sticky header */
     hideSuggestions();
     closeDrawer();
+    setAdvanced(false);
     setLoading(true);
     els.resultsSection.classList.remove('hidden');
     els.savedSection.classList.add('hidden');
     els.emptyState.classList.add('hidden');
     els.errorState.classList.add('hidden');
-    els.pager.classList.add('hidden');
+    els.loadMore.classList.add('hidden');
     skeletonCards(6);
+    currentRows = [];
+    showHeader();
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     try {
       const { total, rows } = await search({
-        filters: currentFilters(query), page, pageSize: state.pageSize, signal: state.abort.signal,
+        filters: currentFilters(query), page: 1, pageSize: PAGE_SIZE, signal: state.abort.signal,
       });
       if (seq !== state.searchSeq) return;
 
-      currentRows = rows;
+      currentRows = KJ_CORE.mergeRows([], rows);
       state.total = total;
-      if (page === 1) pushRecent(query);   // only a search that got an answer, not paging
-      if (!rows.length) { currentRows = []; showState('empty'); return; }
+      state.page = 1;
+      state.endReached = KJ_CORE.noMorePages(currentRows, rows.length, total);
+      pushRecent(query);   // only a search that got an answer
+      if (!currentRows.length) { showState('empty'); return; }
 
-      els.resultsInfo.innerHTML = `${fa(total)} نتیجه برای <mark>«${esc(query)}»</mark>`;
-      renderRows(rows);
-      renderPager();
+      const scope = KJ_CORE.isWholeCountry(filters) ? '' : ` — <span class="scope">${esc(KJ_CORE.scopeLabel(filters, optionsOf(els.fOstan), optionsOf(els.fCity)))}</span>`;
+      els.resultsInfo.innerHTML = `${fa(total)} نتیجه برای <mark>«${esc(query)}»</mark>${scope}`;
+      els.cards.innerHTML = '';
+      appendCards(els.cards, currentRows);
+      showState('results');
+      renderLoadMore();
     } catch (err) {
       if (seq !== state.searchSeq) return;
       currentRows = [];
@@ -1026,35 +1396,162 @@
     }
   }
 
+  /**
+   * Fetches the next page and appends it. Does nothing when there is no next page, while a page
+   * is already on its way, or after a failed page (that one waits for «تلاش دوباره»).
+   */
+  async function loadMore() {
+    if (state.view !== 'results' || state.loading || state.loadingMore || state.endReached
+        || state.loadMoreFailed || !state.lastQuery) return;
+    const seq = state.searchSeq;
+    const next = state.page + 1;
+    state.loadingMore = true;
+    renderLoadMore();
+    try {
+      const { rows } = await search({
+        filters: currentFilters(state.lastQuery), page: next, pageSize: PAGE_SIZE, signal: state.abort.signal,
+      });
+      if (seq !== state.searchSeq) return;
+      const merged = KJ_CORE.mergeRows(currentRows, rows);
+      const added = merged.slice(currentRows.length);
+      state.endReached = KJ_CORE.noMorePages(merged, added.length, state.total);
+      currentRows = merged;
+      state.page = next;
+      appendCards(els.cards, added);
+    } catch (err) {
+      if (seq !== state.searchSeq) return;
+      state.loadMoreFailed = true;   // the cards on screen stay; the line below offers a retry
+    } finally {
+      if (seq === state.searchSeq) { state.loadingMore = false; renderLoadMore(); }
+    }
+  }
+
+  /** «تلاش دوباره»: no results at all → search again from page 1; otherwise just the page that failed */
+  function retry() {
+    if (!currentRows.length) runSearch(state.lastQuery);
+    else { state.loadMoreFailed = false; renderLoadMore(); loadMore(); }
+  }
+
+  /* the status line doubles as the sentinel: coming near its place asks for the next page */
+  const moreObserver = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+        for (const en of entries) if (en.isIntersecting) loadMore();
+      }, { rootMargin: '900px' })
+    : null;
+  if (moreObserver) moreObserver.observe(els.loadMore);
+  els.loadMore.addEventListener('click', (e) => {
+    if (e.target.closest('[data-retry-more]')) retry();
+  });
+  /* and the same ask from the scroll position itself, so the next page does not depend on the
+     observer: a browser that throttles observers (background tab, slow frames) still gets it */
+  window.addEventListener('scroll', () => {
+    if (state.view !== 'results') return;
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - window.innerHeight * 1.5) loadMore();
+  }, { passive: true });
+
   /* the form must never navigate */
-  els.form.addEventListener('submit', (e) => { e.preventDefault(); runSearch(1); });
-  els.btnRetry.addEventListener('click', () => runSearch(state.page));
-  els.pageSize.addEventListener('change', () => runSearch(1));
+  els.form.addEventListener('submit', (e) => { e.preventDefault(); runSearch(els.query.value); });
+  els.btnRetry.addEventListener('click', retry);
+
+  /* ---------- about: version, update check, project links ---------- */
+  els.btnAbout.addEventListener('click', () => {
+    els.aboutVersion.textContent = fa(APP_VERSION);
+    if (typeof els.aboutDialog.showModal === 'function') els.aboutDialog.showModal();
+    else els.aboutDialog.setAttribute('open', '');
+  });
+
+  let updateToken = 0;
+  function setUpdateStatus(kind, latest, url) {
+    const pill = els.aboutUpdatePill;
+    const btn = els.btnCheckUpdate;
+    btn.hidden = false;
+    btn.disabled = false;
+    btn.onclick = null;
+    if (kind === 'checking') {
+      pill.className = 'copy-status st-idle';
+      pill.textContent = '…';
+      els.aboutUpdateText.textContent = 'در حال بررسی…';
+      btn.hidden = true;
+    } else if (kind === 'available') {
+      pill.className = 'copy-status st-ref';
+      pill.textContent = 'نسخه‌ی جدید';
+      els.aboutUpdateText.textContent = `نسخه‌ی ${fa(latest)} منتشر شده است. اپ اندروید را از صفحه‌ی انتشارها بگیرید؛ وب‌اپ با به‌روزرسانی کردن ریپو تازه می‌شود.`;
+      btn.textContent = 'دریافت';
+      btn.onclick = () => window.open(url, '_blank', 'noopener');
+    } else if (kind === 'latest') {
+      pill.className = 'copy-status st-ok';
+      pill.textContent = 'به‌روز';
+      els.aboutUpdateText.textContent = 'شما آخرین نسخه‌ی برنامه را دارید.';
+      btn.textContent = 'بررسی دوباره';
+    } else {
+      pill.className = 'copy-status st-gone';
+      pill.textContent = 'نامشخص';
+      els.aboutUpdateText.textContent = 'بررسی ممکن نشد؛ اینترنت را بررسی کنید.';
+      btn.textContent = 'تلاش دوباره';
+    }
+  }
+
+  /** asks GitHub for the latest release and compares it with APP_VERSION (never blocks, never throws) */
+  async function checkUpdate() {
+    const token = ++updateToken;
+    setUpdateStatus('checking');
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
+    try {
+      const r = await fetch(GITHUB.latestApi, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (token !== updateToken) return;
+      const latest = String(j.tag_name || '').replace(/^v/, '').trim();
+      const url = j.html_url || GITHUB.releases + '/latest';
+      if (latest && KJ_CORE.isNewer(latest, APP_VERSION)) setUpdateStatus('available', latest, url);
+      else setUpdateStatus('latest', latest);
+    } catch (_) {
+      if (token !== updateToken) return;
+      setUpdateStatus('failed');
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  els.btnCheckUpdate.addEventListener('click', checkUpdate);
 
   /* ---------- init ---------- */
   (async function init() {
     syncSaveButtons();
+    syncClear();
     const mode = await initApi();
     els.modeBadge.textContent = mode === 'helper'
       ? 'اجرای محلی فعال'
       : 'اتصال مستقیم به سامانه';
 
-    // fast defaults first, then live metadata
-    fillSelect(els.fOstan, [{ id: DEFAULTS.ostan, name: 'استان قم' }], DEFAULTS.ostan);
-    fillSelect(els.fCity, [{ id: DEFAULTS.city, name: 'قم' }], DEFAULTS.city);
-    fillSelect(els.fLib, [{ id: DEFAULTS.lib, name: 'همه کتابخانه ها' }], DEFAULTS.lib);
-    fillSelect(els.fLang, [{ id: DEFAULTS.lang, name: 'همه زبان ها' }], DEFAULTS.lang);
-    fillSelect(els.fMat, [{ id: DEFAULTS.mat, name: 'همه ماده ها' }], DEFAULTS.mat);
-    fillSelect(els.fField, [{ id: DEFAULTS.field, name: 'عنوان' }], DEFAULTS.field);
+    // fast placeholders first («همه» everywhere), then the live lists; the saved filters stay on top
+    fillSelect(els.fOrgType, [{ id: KJ_CORE.DEFAULT_FILTERS.orgType, name: 'نهاد کتابخانه‌های عمومی کشور' }], filters.orgType);
+    fillSelect(els.fOstan, [{ id: ALL, name: 'همه استان ها' }], ALL);
+    fillSelect(els.fCity, [{ id: ALL, name: 'همه شهرها' }], ALL);
+    fillSelect(els.fLib, [{ id: ALL, name: 'همه کتابخانه ها' }], ALL);
+    fillSelect(els.fLang, [{ id: ALL, name: 'همه زبان ها' }], ALL);
+    fillSelect(els.fMat, [{ id: ALL, name: 'همه ماده ها' }], ALL);
+    fillSelect(els.fField, [{ id: KJ_CORE.DEFAULT_FILTERS.field, name: 'عنوان' }], filters.field);
+    els.fMatch.value = KJ_CORE.DEFAULT_FILTERS.match;
+    els.fOrder.value = KJ_CORE.DEFAULT_FILTERS.order;
+    syncFilterIndicators();
 
     try {
-      fillSelect(els.fOrgType, await listLibTypes(), DEFAULTS.orgType);
-      await loadOstans();
+      fillSelect(els.fOrgType, await listLibTypes(), filters.orgType);
+      fillSelect(els.fLang, await listLanguages(), filters.lang);
+      fillSelect(els.fMat, await listMaterials(), filters.mat);
     } catch (err) { console.warn('meta load failed', err); }
+    // the dependent lists for the saved province/city; a value that no longer exists falls back
     try {
-      fillSelect(els.fLang, await listLanguages(), DEFAULTS.lang);
-      fillSelect(els.fMat, await listMaterials(), DEFAULTS.mat);
-      await loadFields();
+      setSelects(filters);
+      await startChains(['ostans', 'fields'], filters);
+      filters = KJ_CORE.normalizeFilters(selectValues());
+      writeJson(LS_FILTERS, filters);
+      syncFilterIndicators();
     } catch (err) { console.warn('meta load failed', err); }
 
     focusQuery();
