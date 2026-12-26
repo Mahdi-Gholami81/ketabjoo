@@ -2,6 +2,7 @@ package com.ketabjoo.app.data
 
 import com.ketabjoo.app.model.Bookmark
 import com.ketabjoo.app.model.BookRow
+import com.ketabjoo.app.model.Filters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,5 +68,23 @@ class LocalStoreTest {
         kv.set("recent_searches_v1", """["  بینوایان ", "", 5, "کتاب"]""")
 
         assertEquals(listOf("بینوایان", "کتاب"), store.loadRecentSearches())
+    }
+
+    @Test
+    fun location_isNotStoredUntilSomethingIsDecided_andRoundTripsAfterThat() {
+        assertTrue(store.loadLocation() == null)
+
+        store.saveLocation(LocationState(LocationMode.Manual))
+        store.saveFilters(Filters(ostan = "10031"))
+
+        assertEquals(LocationState(LocationMode.Manual), LocalStore(kv).loadLocation())
+        assertEquals(Filters(ostan = "10031"), LocalStore(kv).loadFilters())
+    }
+
+    @Test
+    fun filters_roundTrip() {
+        store.saveFilters(Filters(ostan = "10031", city = "11284", order = "author_d"))
+
+        assertEquals(Filters(ostan = "10031", city = "11284", order = "author_d"), LocalStore(kv).loadFilters())
     }
 }

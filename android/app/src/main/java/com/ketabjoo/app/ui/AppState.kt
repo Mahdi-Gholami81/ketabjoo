@@ -13,11 +13,20 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ketabjoo.app.BuildConfig
 import com.ketabjoo.app.api.GithubUpdater
+import com.ketabjoo.app.api.IpLocator
 import com.ketabjoo.app.api.SamanplApi
+import com.ketabjoo.app.data.IpPlace
 import com.ketabjoo.app.data.LocalStore
+import com.ketabjoo.app.data.LocationMode
+import com.ketabjoo.app.data.LocationPlan
+import com.ketabjoo.app.data.LocationState
+import com.ketabjoo.app.data.findProvince
+import com.ketabjoo.app.data.initialLocationState
 import com.ketabjoo.app.data.mergeRows
 import com.ketabjoo.app.data.noMorePages
 import com.ketabjoo.app.data.pickId
+import com.ketabjoo.app.data.planLocation
+import com.ketabjoo.app.data.provinceFromIp
 import com.ketabjoo.app.data.pushRecent
 import com.ketabjoo.app.data.showsRecentHistory
 import com.ketabjoo.app.data.suggestQueries
@@ -111,6 +120,22 @@ class AppState(app: Application) : AndroidViewModel(app) {
     /** نسخه‌ی جدیدتر از نسخه‌ی نصب‌شده — نشان «دریافت» روی صفحه‌ی خانه */
     var updateInfo by mutableStateOf<GithubUpdater.Release?>(null)
 
+    // ---------- مکان جستجو: خودکار (از اینترنت) یا دستی ----------
+
+    /** حالت مکان و استانی که کاربر تأیید کرده است */
+    var location = LocationState()
+        private set
+
+    /** نام استانِ تشخیص‌داده‌شده‌ای که کاربر هنوز تأیید نکرده؛ غیر تهی یعنی کارت پرسش روی خانه دیده شود */
+    var locationPrompt by mutableStateOf<String?>(null)
+        private set
+
+    /** با «پیش‌فرض» در شیت روشن می‌شود: اگر تا «اعمال» چیزی عوض نشود، مکان به حالت خودکار برمی‌گردد */
+    private var resetToAuto = false
+
+    /** کاربر در این اجرا خودش فیلترها را عوض کرده؛ تشخیص خودکار دیگر چیزی را جابه‌جا نمی‌کند */
+    private var filtersEdited = false
+
     /** نتیجه‌ی بررسی دستی بروزرسانی در شیت «درباره» */
     var updateCheck by mutableStateOf<GithubUpdater.UpdateCheck?>(null)
 
@@ -146,18 +171,32 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val (saved, recent, savedFilters) = withContext(Dispatchers.IO) {
-                Triple(store.loadBookmarks(), store.loadRecentSearches(), store.loadFilters())
+            val saved = withContext(Dispatchers.IO) {
+                SavedData(store.loadBookmarks(), store.loadRecentSearches(), store.loadFilters(), store.loadLocation())
             }
-            bookmarks = saved
-            recentSearches = recent
-            val initial = savedFilters ?: Filters()
+            bookmarks = saved.bookmarks
+            recentSearches = saved.recent
+            val initial = saved.filters ?: Filters()
             filters = initial
             draft = initial
-            loadMeta(initial)
+            // کاربری که از نسخه‌ی قبل با مکانِ خودش آمده، دستی است؛ بقیه از اینترنت تشخیص می‌خورند
+            location = saved.location ?: initialLocationState(saved.filters)
+            coroutineScope {
+                // تشخیص مکان هم‌زمان با لیست‌ها می‌رود؛ تصمیم وقتی گرفته می‌شود که هر دو آمده باشند
+                val probe = async { if (location.mode == LocationMode.Auto) IpLocator.probe() else null }
+                loadMeta(initial)
+                if (location.mode == LocationMode.Auto) applyDetection(probe.await())
+            }
         }
         checkUpdate()
     }
+
+    private class SavedData(
+        val bookmarks: List<Bookmark>,
+        val recent: List<String>,
+        val filters: Filters?,
+        val location: LocationState?
+    )
 
     /** لیست خالی را مثل «دریافت نشد» می‌گیرد تا فیلترهای ذخیره‌شده سر جایشان بمانند */
     private suspend fun <T> fetchOrDefault(block: suspend () -> List<T>): List<T>? =
@@ -210,15 +249,67 @@ class AppState(app: Application) : AndroidViewModel(app) {
     /** بستن شیت بدون اعمال: پیش‌نویس دور ریخته می‌شود و لیست‌ها دوباره برای فیلترهای اعمال‌شده چیده می‌شوند */
     fun dismissFilters() {
         showFilters = false
+        resetToAuto = false
         if (draft != filters) {
             draft = filters
             syncMeta()
         }
     }
 
-    /** «اعمال»: پیش‌نویس فیلتر اعمال‌شده می‌شود، ذخیره می‌شود و جستجوی فعلی (اگر هست) با آن تکرار می‌شود */
+    /** «همین است» روی کارت پرسش: استان تشخیص‌داده‌شده تأیید می‌شود و کارت برای همین استان دیگر نمی‌آید */
+    fun confirmLocation() {
+        location = location.copy(confirmed = filters.ostan)
+        store.saveLocation(location)
+        locationPrompt = null
+    }
+
+    /**
+     * نتیجه‌ی تشخیص مکان از اینترنت را روی فیلترها می‌نشاند — فقط در حالت خودکار، و فقط وقتی کاربر هنوز
+     * خودش فیلتری عوض نکرده و روی خانه است (وسط نتایج، دامنه‌ی جستجو زیر پای کاربر عوض نمی‌شود).
+     */
+    private fun applyDetection(place: IpPlace?) {
+        if (showFilters || filtersEdited || screen != Screen.Home) return
+        val detected = place?.let { provinceFromIp(it) }?.let { findProvince(it, ostans)?.id }
+        when (val plan = planLocation(location, detected, filters)) {
+            is LocationPlan.Apply -> {
+                filters = filters.copy(ostan = plan.ostan, city = ALL, lib = ALL)
+                draft = filters
+                store.saveFilters(filters)
+                cascadeJob?.cancel()
+                reload(Cascade.Cities)   // فهرست شهرها و کتابخانه‌ها برای استان تازه
+                locationPrompt = ostans.firstOrNull { it.id == plan.ostan }?.name
+            }
+            LocationPlan.Ask -> locationPrompt = ostans.firstOrNull { it.id == filters.ostan }?.name
+            LocationPlan.Keep -> return
+        }
+        // حالت «خودکار» همان لحظه ذخیره می‌شود: شروع بعدی باید بداند این استان را کاربر برنگزیده است
+        // (وگرنه فیلتر ذخیره‌شده به‌عنوان انتخاب دستی خوانده می‌شد و تشخیص برای همیشه خاموش می‌شد)
+        store.saveLocation(location)
+    }
+
+    /**
+     * «اعمال»: پیش‌نویس فیلتر اعمال‌شده می‌شود، ذخیره می‌شود و جستجوی فعلی (اگر هست) با آن تکرار می‌شود.
+     * مکانی که کاربر خودش برگزیده از این پس دستی است؛ «پیش‌فرض» آن را به حالت خودکار برمی‌گرداند.
+     */
     fun applyFilters() {
         showFilters = false
+        filtersEdited = true
+        val placeChanged = draft.ostan != filters.ostan || draft.city != filters.city || draft.lib != filters.lib
+        when {
+            resetToAuto && draft == Filters() -> {
+                // «پیش‌فرض»: کل کشور، و در شروع بعدی مکان دوباره از اینترنت تشخیص می‌یابد
+                location = LocationState()
+                locationPrompt = null
+            }
+            placeChanged -> {
+                // کاربر خودش مکان را برگزیده: دیگر هیچ‌وقت خودکار عوض نمی‌شود
+                location = LocationState(LocationMode.Manual)
+                locationPrompt = null
+            }
+        }
+        resetToAuto = false
+        // حالت مکان همیشه همراه فیلترها می‌ماند؛ شروع بعدی از روی همین می‌فهمد مکان خودکار است یا دستی
+        store.saveLocation(location)
         if (draft != filters) {
             filters = draft
             store.saveFilters(filters)
@@ -229,11 +320,13 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     fun resetDraft() {
         draft = Filters()
+        resetToAuto = true
         syncMeta()
     }
 
     /** تغییر یکی از فیلترهای پیش‌نویس؛ لیست‌های وابسته‌ی بعدی برای مقدار تازه خوانده می‌شوند */
     fun setDraft(key: String, value: String) {
+        resetToAuto = false   // بعد از «پیش‌فرض» هر انتخابی، انتخابِ خودِ کاربر است
         cascadeJob?.cancel()
         when (key) {
             "orgType" -> { draft = draft.copy(orgType = value); reload(Cascade.Ostans) }

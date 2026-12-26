@@ -8,7 +8,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * ذخیره‌سازی محلی اپ (JSON داخل SharedPreferences): کتاب‌های نشان‌شده، جستجوهای اخیر و فیلترهای جستجو.
+ * ذخیره‌سازی محلی اپ (JSON داخل SharedPreferences): کتاب‌های نشان‌شده، جستجوهای اخیر، فیلترهای جستجو
+ * و حالت مکان (خودکار یا دستی).
  * بخش منطق (توابع سطح فایل) به اندروید وابسته نیست و در تست واحد پوشش داده می‌شود.
  */
 
@@ -145,6 +146,13 @@ class LocalStore(private val kv: KeyValueStore) {
         kv.set(KEY_FILTERS, filters.toJson().toString())
     }
 
+    /** حالت مکان (خودکار/دستی) و استانِ تأییدشده؛ تهی = هنوز ذخیره نشده */
+    fun loadLocation(): LocationState? = locationFromJson(kv.get(KEY_LOCATION))
+
+    fun saveLocation(location: LocationState) {
+        kv.set(KEY_LOCATION, location.toJson().toString())
+    }
+
     private fun JSONObject.toBookmark(): Bookmark? {
         val rec = optLong("rec", 0)
         if (rec <= 0) return null
@@ -166,6 +174,7 @@ class LocalStore(private val kv: KeyValueStore) {
         private const val KEY_BOOKMARKS = "bookmarks_v1"
         private const val KEY_RECENT = "recent_searches_v1"
         private const val KEY_FILTERS = "filters_v1"
+        private const val KEY_LOCATION = "location_v1"
 
         fun of(context: Context): LocalStore = LocalStore(PrefsKeyValueStore(context))
     }

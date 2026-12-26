@@ -104,6 +104,14 @@ fun AboutSheet(state: AppState) {
 
             Spacer(Modifier.height(10.dp))
             Text(
+                "مکان جستجو در هر اجرا از روی اینترنت و با دو سرویس عمومی (\u2066ipwho.is\u2069 و \u2066ip-api.com\u2069) " +
+                    "تشخیص داده می‌شود؛ از گوشی شما چیزی جز خودِ اتصال به آن‌ها نمی‌رود. اگر خودتان استان را انتخاب کنید، " +
+                    "دیگر خودکار عوض نمی‌شود.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
                 "داده‌ها از سامانه‌ی کتابخانه‌های عمومی کشور (samanpl.ir) دریافت می‌شود.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
