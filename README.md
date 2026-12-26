@@ -1,191 +1,185 @@
+<p align="center">
+  <img src="docs/ketabjoo-logo.svg" width="108" height="108" alt="کتاب‌جو">
+</p>
+<h1 align="center">کتاب‌جو</h1>
+
 <div dir="rtl" markdown="1">
 
-# کتاب‌جو (Ketabjoo)
-
-جستجوی ساده و سریع کتاب در کتابخانه‌های عمومی شهر قم، با رابط کاربری فارسی و راست‌به‌چپ — مثل سرچ گوگل، ولی فقط برای کتاب‌ها.
-
-- داده‌ها مستقیماً از سامانه‌ی کتابخانه‌های عمومی کشور ([samanpl.ir](https://www.samanpl.ir)) گرفته می‌شود.
-- نتایج به شکل کارت‌های گرافیکی نمایش داده می‌شوند: عکس واقعی جلد (وقتی در سامانه باشد)، نشان «موجود در N کتابخانه» و دکمه‌ی **ذخیره**. کتاب‌های ذخیره‌شده از آیکون نشان در نوار بالا در دسترس‌اند و بدون اینترنت هم دیده می‌شوند.
-- **سرچ‌های اخیر:** با کلیک روی کادر جستجو پنج جستجوی آخر نشان داده می‌شود (هر مورد قابل حذف است) و با تایپ، جستجوهای قبلی که با ابتدای کلمه‌ی شما شروع می‌شوند پیشنهاد می‌شوند.
-- **از کتاب به کتابخانه، در دو سطح:** با انتخاب هر کتاب پنلِ کتاب باز می‌شود: هدر (جلد، عنوان، پدیدآور، چند برچسب کوتاه)، نوار «موجود در N کتابخانه» و فهرست الفبایی کتابخانه‌ها با خلاصه‌ی زنده‌ی نسخه‌ها. با انتخاب هر کتابخانه نمای اختصاصی همان کتابخانه باز می‌شود: آمار نسخه‌ها، «جای کتاب در قفسه» و کارت هر نسخه با وضعیت امانت. «مشخصات کامل کتاب» جمع‌شده در انتهاست.
-- بعد از جستجو، جعبه‌ی جستجو به هدر منتقل می‌شود و با کلیک روی لوگوی «کتاب‌جو» به صفحه‌ی خانه برمی‌گردید.
-- یک دکمه‌ی «تنظیمات پیشرفته» دارد که فیلترها (نوع کتابخانه، استان، شهر، کتابخانه، زبان، نوع ماده، فیلد جستجو، نوع تطبیق و نوع ترتیب) را نشان می‌دهد؛ پیش‌فرض‌ها روی **قم** تنظیم شده‌اند.
-- دو رابط با یک جریان: وب‌اپ (`app/`) و اپ بومی اندروید (`android/`). وب‌اپ خالص است: بدون فریم‌ورک و بدون وابستگی به CDN (فونت وزیرمتن هم داخل پروژه است).
+<p align="center"><strong>جستجوی ساده و سریع کتاب در کتابخانه‌های عمومی کشور</strong><br>مثل سرچ گوگل، ولی فقط برای کتاب‌ها</p>
 
 </div>
 
-<div dir="rtl" markdown="1">
-
-## اجرا روی ویندوز (امروز)
-
-به دلیل محدودیت CORS مرورگر (سامانه‌ی samanpl یک هدر CORS تکراری و یک کوکی نشست لازم دارد)، یک صفحه‌ی HTML خالص در مرورگر دسکتاپ نمی‌تواند مستقیم به سامانه وصل شود. راه‌حل: یک «هلپر» محلی بدون هیچ نصب و وابستگی:
-
-1. وارد پوشه‌ی `helper` شوید.
-2. فایل `START-KETABJOO.bat` را دابل‌کلیک کنید. (فقط Node.js باید نصب باشد که روی این سیستم هست.)
-3. هلپر مرورگر را خودش روی آدرسی که واقعاً گرفته باز می‌کند: [http://127.0.0.1:8486](http://127.0.0.1:8486)، و اگر این پورت اشغال باشد پورت بعدی (۸۴۸۷، ۸۴۸۸ و …). آدرس در پنجره‌ی هلپر هم چاپ می‌شود.
-
-این هلپر فقط یک پردازه‌ی کوچک روی کامپیوتر خودتان است و فقط به `127.0.0.1` وصل می‌شود؛ **هیچ سرور اینترنتی در کار نیست.**
-
-</div>
+<p align="center">
+  <a href="https://github.com/Mahdi-Gholami81/ketabjoo/releases/latest"><img alt="آخرین نسخه" src="https://img.shields.io/github/v/release/Mahdi-Gholami81/ketabjoo?display_name=tag&color=5b4fd8"></a>
+  <img alt="اندروید ۸ به بالا" src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white">
+  <img alt="بدون تبلیغ، بدون حساب کاربری" src="https://img.shields.io/badge/%D8%AD%D8%B3%D8%A7%D8%A8%20%DA%A9%D8%A7%D8%B1%D8%A8%D8%B1%DB%8C%20%D9%88%20%D8%AA%D8%A8%D9%84%DB%8C%D8%BA-14b8a6">
+  <a href="CHANGELOG.md"><img alt="تاریخچه‌ی تغییرات" src="https://img.shields.io/badge/%D8%AA%D8%A7%D8%B1%DB%8C%D8%AE%DA%86%D9%87%20%D8%AA%D8%BA%DB%8C%DB%8C%D8%B1%D8%A7%D8%AA-5b6272"></a>
+</p>
 
 <div dir="rtl" markdown="1">
 
-## گیت‌هاب، CI/CD و بروزرسانی اپ
+## کتاب‌جو چیست؟
 
-- ریپو: https://github.com/Mahdi-Gholami81/ketabjoo (Public)
-- CI: با هر push به `main`، APK دیباگ به Artifactهای اکشن اضافه می‌شود؛ با هر تگ `v*` (مثل `v1.1.0`)، APK release با **کلید انتشار** امضا و به‌صورت خودکار در **Releases** منتشر می‌شود (`.github/workflows/android.yml`). مرحله‌ی «Verify release signature» امضای APK را قبل از انتشار بررسی می‌کند.
-- چک بروزرسانی: اپ در هر اجرا `api.github.com/repos/Mahdi-Gholami81/ketabjoo/releases/latest` را چک می‌کند؛ اگر تگ جدیدتر از نسخه‌ی نصب‌شده باشد، نشان کوچک «نسخه‌ی جدید — دریافت» در گوشه‌ی پایین صفحه‌ی خانه ظاهر می‌شود و لمسش صفحه‌ی دانلود را باز می‌کند.
-- مسیر انتشار نسخه‌ی جدید: `versionCode` و `versionName` را در `android/app/build.gradle.kts` بالا ببرید → کامیت و پوش → تگ `vX.Y.Z` → `git push origin vX.Y.Z` → بقیه‌اش خودکار است.
+کتاب‌جو به شما می‌گوید کتابی که دنبالش هستید **در کدام کتابخانه‌ی عمومی هست و آیا می‌شود امانتش گرفت**. نام کتاب را می‌نویسید، کارت‌های کتاب را با جلد واقعی می‌بینید، و با یک لمس فهرست کتابخانه‌های دارای آن کتاب، نسخه‌های هر کتابخانه و وضعیت امانتشان را می‌گیرید — همه‌چیز مستقیم از سامانه‌ی کتابخانه‌های عمومی کشور ([samanpl.ir](https://www.samanpl.ir)).
+
+و اگر کتاب در مکان شما نبود؟ کتاب‌جو از کل کشور می‌پرسد و نشان می‌دهد در کدام استان و شهر پیدایش کنید.
+
+<p align="center">
+  <img src="docs/screenshot-home.png" alt="صفحه‌ی اصلی" width="30%">
+  <img src="docs/screenshot-results.png" alt="نتایج جستجو" width="30%">
+  <img src="docs/screenshot-other-cities.png" alt="جستجو در شهرهای دیگر" width="30%">
+</p>
+
+## امکانات
+
+- 🔎 **جستجوی سریع و ساده** — فقط نام کتاب را بنویسید؛ نتیجه‌ها با اسکرول می‌آیند و نوار جستجو وقتی پایین می‌روید کنار می‌رود تا کتاب‌ها را راحت ببینید.
+- 📚 **از کتاب تا قفسه** — کارت هر کتاب نشان می‌دهد در چند کتابخانه هست؛ با باز کردنش فهرست کتابخانه‌ها و با انتخاب هر کتابخانه، «جای کتاب در قفسه» و کارت هر نسخه با وضعیت امانت (قابل امانت، فاقد اجازه‌ی امانت، مفقود) را می‌بینید.
+- 🗺️ **جستجو در شهرهای دیگر** — کتاب در مکان شما نیست؟ یک لمس، و استان‌ها و شهرهای دارای کتاب را نشان می‌دهد.
+- ⭐ **ذخیره‌ی کتاب‌ها** — هر کتابی را نشانه‌گذاری کنید؛ فهرست ذخیره‌شده‌ها بدون اینترنت هم دیده می‌شود.
+- 🕓 **جستجوهای اخیر** — با لمس کادر جستجو، آخرین جستجوهایتان پیشنهاد می‌شوند.
+- ⚙️ **فیلترهای کامل** — نوع کتابخانه، استان، شهر، کتابخانه، زبان، نوع ماده، فیلد جستجو، نوع تطبیق و ترتیب. مکان جستجو به خاطر سپرده می‌شود.
+- 🌙 فارسی و راست‌به‌چپ، با فونت وزیرمتن و حالت تاریک.
+- 🔒 **حریم خصوصی** — بدون حساب کاربری، بدون ردیابی؛ همه‌ی داده‌های شما فقط روی خود دستگاه می‌ماند.
+
+## نصب
+
+**اپ اندروید** — آخرین نسخه را از صفحه‌ی [Releases](https://github.com/Mahdi-Gholami81/ketabjoo/releases/latest) بگیرید (فایل `Ketabjoo-vX.Y.Z.apk`) و نصب کنید. اندروید ۸ به بالا؛ حجم فایل حدود ۲ مگابایت. چون از گوگل‌پلی نصب نمی‌شود، اندروید یک بار هشدار «منبع ناشناس» می‌دهد.
+
+به‌روزرسانی‌ها عادی روی نسخه‌ی قبلی نصب می‌شوند و ذخیره‌ها و تنظیمات شما می‌ماند. خود برنامه هم در صفحه‌ی «درباره‌ی کتاب‌جو» بررسی می‌کند که آخرین نسخه را دارید یا نه.
+
+**وب‌اپ** — در ویندوز هم می‌شود؛ راهنمای کامل در بخش «وب‌اپ روی ویندوز» پایین‌تر آمده است.
+
+## چطور کار می‌کند؟
+
+۱. نام کتاب را بنویسید و جستجو بزنید.
+۲. روی کارت کتاب بزنید تا کتابخانه‌های دارای آن را ببینید.
+۳. روی هر کتابخانه بزنید تا نسخه‌ها و وضعیت امانتشان را ببینید.
+۴. اگر کتاب در مکان شما نبود، «جستجو در شهرهای دیگر» را بزنید.
+
+مکان پیش‌فرض، همه‌ی کتابخانه‌های عمومی کشور است. اگر می‌خواهید فقط شهر یا استان خودتان جستجو شود، از زبانه‌ی فیلتر (کنار دکمه‌ی جستجو) استان و شهر را انتخاب و «اعمال» بزنید؛ برای دفعات بعد هم می‌ماند.
+
+## وب‌اپ روی ویندوز
+
+صفحه‌ی وب خالص است (HTML/CSS/JS، بدون فریم‌ورک). مرورگر دسکتاپ به‌خاطر محدودیت CORS و کوکی نشستِ سامانه نمی‌تواند مستقیم به آن وصل شود، برای همین یک «هلپر» محلی بدون هیچ نصب و وابستگی کنارش هست:
+
+۱. [Node.js](https://nodejs.org) را نصب کنید.
+۲. وارد پوشه‌ی `helper` شوید و `START-KETABJOO.bat` را دابل‌کلیک کنید.
+۳. هلپر مرورگر را روی `http://127.0.0.1:8486` باز می‌کند (اگر این پورت اشغال باشد، پورت بعدی).
+
+هلپر فقط یک پردازه‌ی کوچک روی کامپیوتر خودتان است و فقط به `127.0.0.1` وصل می‌شود؛ **هیچ سرور اینترنتی در کار نیست.**
+
+## توسعه
+
+### اپ اندروید
+
+پروژه‌ی بومی در پوشه‌ی `android/` با ساختار استاندارد Gradle (کاتلین + Jetpack Compose + OkHttp + Coil، `minSdk 26`). ساخت از خط فرمان و بدون Android Studio ممکن است — فقط به JDK 17 و Android SDK نیاز دارد:
+
+```bash
+cd android
+./gradlew testDebugUnitTest     # تست‌های واحد
+./gradlew assembleDebug         # APK دیباگ: android/app/build/outputs/apk/debug/
+./gradlew assembleRelease       # APK انتشار (با کلید امضای انتشار)
+```
+
+### وب‌اپ
+
+وب‌اپ build ندارد؛ همان فایل‌های `app/` اجرا می‌شوند. منطق خالصِ مشترک (زنجیره‌ی فیلترها، پیوند صفحه‌های نتیجه، مرتب‌سازی استان‌ها، مقایسه‌ی نسخه‌ها) در `app/assets/js/core.js` است و با Node تست می‌شود:
+
+```bash
+node --test "app/tests/*.test.js"
+```
+
+### انتشار نسخه‌ی جدید
+
+یادداشت هر نسخه در [CHANGELOG.md](CHANGELOG.md) نوشته می‌شود و همان متن، بدون تغییر، در صفحه‌ی Release منتشر می‌شود.
+
+۱. برای هر تغییر، در بالای `CHANGELOG.md` یک بخش `## [x.y.z]` بنویسید (به زبان خودمانی: چه آمد، چه درست شد، هنگام نصب چه چیزی را بدانیم).
+۲. `versionCode` و `versionName` را در `android/app/build.gradle.kts` بالا ببرید و `APP_VERSION` را در `app/assets/js/app.js` هم‌قدم کنید.
+۳. کامیت و پوش کنید، بعد تگ بزنید: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+بقیه‌اش خودکار است (`.github/workflows/android.yml`): با هر push به `main` تست‌های وب اجرا و یک APK دیباگ ساخته می‌شود؛ با هر تگ `v*`، APK انتشار با **کلید امضای دائمی** امضا می‌شود، امضا بررسی می‌شود، یادداشت همان نسخه از `CHANGELOG.md` برداشته می‌شود و Release منتشر می‌شود. اگر نسخه‌ای در تاریخچه یادداشت نداشته باشد، انتشار متوقف می‌شود.
 
 ### امضای نسخه‌ی انتشار
 
-هر APK منتشرشده باید با یک کلید ثابت امضا شود، وگرنه روی نسخه‌ی قبلی نصب نمی‌شود. نسخه‌ی `v1.0.0` با کلید دیباگ (که در هر بیلد عوض می‌شد) امضا شده بود؛ از `v1.1.0` به بعد یک کلید دائمی استفاده می‌شود.
+هر APK منتشرشده باید با یک کلید ثابت امضا شود، وگرنه روی نسخه‌ی قبلی نصب نمی‌شود.
 
-- کلید و رمزها **بیرون از ریپو** نگه داشته می‌شوند: `D:/DevTools/keystores/ketabjoo-release.jks` و `ketabjoo-release.credentials.txt` کنارش (alias: `ketabjoo`).
+- کلید و رمزها **بیرون از ریپو** نگه داشته می‌شوند: `D:/DevTools/keystores/ketabjoo-release.jks` و فایل رمزها کنارش (alias: `ketabjoo`).
 - روی گیت‌هاب چهار Secret ریپو هستند: `KEYSTORE_BASE64`، `KEYSTORE_PASSWORD`، `KEY_ALIAS`، `KEY_PASSWORD`. ورک‌فلو فایل کلید را از `KEYSTORE_BASE64` می‌سازد و به Gradle می‌دهد.
 - Gradle فقط وقتی همه‌ی چهار متغیر محیطی `KEYSTORE_PATH`، `KEYSTORE_PASSWORD`، `KEY_ALIAS` و `KEY_PASSWORD` تنظیم باشند با کلید واقعی امضا می‌کند؛ در بیلد محلی بدون آن‌ها APK با کلید دیباگ امضا می‌شود. روی CI `REQUIRE_RELEASE_KEY=true` است: اگر کلید نباشد بیلد با خطای روشن متوقف می‌شود تا هرگز نسخه‌ای با کلید دیباگ منتشر نشود.
-- **از کلید و فایل رمزها پشتیبان بگیرید.** گم شدن کلید یعنی هیچ آپدیت بعدی روی نسخه‌ی نصب‌شده نمی‌نشیند و کاربر باید اپ را حذف و دوباره نصب کند (و ذخیره‌ها و سرچ‌های اخیرش پاک می‌شود).
-- به همین دلیل نصب `v1.1.0` روی `v1.0.0` **یک بار** نیاز به حذف نسخه‌ی قبلی دارد؛ از آن به بعد آپدیت‌ها عادی نصب می‌شوند.
+- **از کلید و فایل رمزها پشتیبان بگیرید.** گم شدن کلید یعنی هیچ آپدیت بعدی روی نسخه‌ی نصب‌شده نمی‌نشیند و کاربر باید اپ را حذف و دوباره نصب کند.
 
-</div>
-
-<div dir="rtl" markdown="1">
-
-## اپ اندروید (کاتلین)
-
-پروژه‌ی بومی اندروید در پوشه‌ی `android/` با ساختار استاندارد Gradle است (کاتلین + Jetpack Compose + OkHttp + Coil، بدون هیچ سرور):
-
-- همان جریان API مستندشده‌ی پایین، مستقیم از گوشی با `CookieJar` (مدیریت نشست)؛ همه‌ی فراخوانی‌ها `suspend` هستند و با عوض شدن جستجو لغو می‌شوند
-- صفحه‌ها: خانه (کادر جستجو با سرچ‌های اخیر و پیشنهاد) → نتایج (کارت‌ها با شمار کتابخانه‌ها و دکمه‌ی ذخیره) → شیت کتاب (هدر، نوار «موجود در N کتابخانه»، فهرست کتابخانه‌ها با خلاصه‌ی نسخه‌ها) → شیت کتابخانه (آمار نسخه‌ها، «جای کتاب در قفسه»، کارت هر نسخه). آیکون نشان در نوار بالا صفحه‌ی «ذخیره‌شده‌ها» را باز می‌کند
-- وضعیت در `ViewModel` نگه داشته می‌شود: چرخاندن گوشی، نتایج و کتابِ باز و فیلترها را نگه می‌دارد
-- `minSdk 26` (اندروید ۸+), `target/compile 34`
-- تست‌های واحد JVM (بدون شبیه‌ساز): تجزیه‌ی پاسخ‌های سامانه، پیشنهاد و یکسان‌سازی عبارت جستجو، تاریخچه و ذخیره‌ها، مقایسه‌ی نسخه‌ها
-
-ساخت از خط فرمان (نیازی به Android Studio نیست):
-
-</div>
-
-```bash
-# پیش‌نیازها (مسیرهای همین سیستم):
-#   JDK 17:       D:/DevTools/jdk-17.0.21.1+2
-#   Android SDK:  D:/DevTools/android-sdk
-#   Gradle home:  D:/DevTools/gradle-home
-export JAVA_HOME="D:/DevTools/jdk-17.0.21.1+2"
-export GRADLE_USER_HOME="D:/DevTools/gradle-home"
-cd android
-./gradlew.bat testDebugUnitTest     # تست‌های واحد
-./gradlew.bat assembleDebug
-# خروجی: android/app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-<div dir="rtl" markdown="1">
-
-ساخت نسخه‌ی release با کلید انتشار (همان کاری که CI می‌کند؛ مقادیر از فایل رمزهای کنار keystore می‌آید و هرگز وارد ریپو نمی‌شود):
-
-</div>
+ساخت محلی نسخه‌ی انتشار با کلید واقعی:
 
 ```bash
 export KEYSTORE_PATH="D:/DevTools/keystores/ketabjoo-release.jks"
 export KEY_ALIAS="ketabjoo"
-export KEYSTORE_PASSWORD="…"   # از ketabjoo-release.credentials.txt
-export KEY_PASSWORD="…"        # از ketabjoo-release.credentials.txt
+export KEYSTORE_PASSWORD="…"   # از فایل رمزهای کنار keystore
+export KEY_PASSWORD="…"        # از همان فایل
 export REQUIRE_RELEASE_KEY=true
-./gradlew.bat assembleRelease
-# خروجی: android/app/build/outputs/apk/release/app-release.apk
-# بررسی امضا (روی ویندوز: apksigner.bat):
-"D:/DevTools/android-sdk/build-tools/34.0.0/apksigner.bat" verify --print-certs app/build/outputs/apk/release/app-release.apk
+cd android && ./gradlew assembleRelease
 ```
-
-<div dir="rtl" markdown="1">
-
-بدون این متغیرها، `assembleRelease` محلی APK را با کلید دیباگ امضا می‌کند (برای نصب تستی روی گوشی خودتان)؛ با `REQUIRE_RELEASE_KEY=true` نبودن کلید خطا می‌دهد.
-
-نکته: مخازن Maven گوگل از این شبکه محدود است؛ `settings.gradle.kts` اول میرورهای Tencent/Huawei را امتحان می‌کند. با اتصال گوشی و USB Debugging، `adb devices` باید دستگاه را نشان دهد.
-
-</div>
-
-<div dir="rtl" markdown="1">
 
 ## ساختار پروژه
 
-</div>
-
 ```text
-Ketabjoo/
-├─ app/                  ← وب‌اپ: صفحه‌ی خالص HTML/CSS/JS
+ketabjoo/
+├─ app/                      ← وب‌اپ: HTML/CSS/JS خالص
 │  ├─ index.html
-│  └─ assets/
-│     ├─ css/style.css
-│     ├─ fonts/          ← فونت وزیرمتن (متغیر) + مجوز OFL
-│     └─ js/
-│        ├─ api.js       ← لایه‌ی API سامانه (helper / direct)
-│        └─ app.js       ← منطق رابط کاربری
-├─ helper/               ← فقط برای اجرای وب روی ویندوز
-│  ├─ server.js          ← بدون هیچ وابستگی (Node خالص)
+│  ├─ assets/
+│  │  ├─ css/style.css
+│  │  ├─ fonts/              ← فونت وزیرمتن (متغیر) + مجوز OFL
+│  │  └─ js/
+│  │     ├─ core.js          ← منطق خالص مشترک (بدون DOM؛ تست‌شده با node --test)
+│  │     ├─ api.js           ← لایه‌ی API سامانه (helper / direct)
+│  │     └─ app.js           ← منطق رابط کاربری
+│  └─ tests/                 ← تست‌های node --test
+├─ helper/                   ← فقط برای اجرای وب روی ویندوز
+│  ├─ server.js              ← Node خالص، بدون وابستگی
 │  └─ START-KETABJOO.bat
-├─ android/              ← اپ بومی اندروید (کاتلین + Compose) — ساختار استاندارد Gradle
+├─ android/                  ← اپ بومی اندروید (کاتلین + Compose)
 │  └─ app/src/main/java/com/ketabjoo/app/
-│     ├─ api/            ← SamanplApi (suspend، کش، Semaphore)
-│     ├─ data/           ← LocalStore: ذخیره‌ها، سرچ‌های اخیر، پیشنهادها
-│     └─ ui/             ← AppState (ViewModel) و صفحه‌ها/شیت‌ها
-├─ _recon/               ← داده‌های تحلیل اولیه‌ی سامانه (محلی؛ در گیت نیست)
+│     ├─ api/                ← SamanplApi (suspend، کش، هم‌زمانی محدود) و بررسی بروزرسانی
+│     ├─ data/               ← LocalStore: ذخیره‌ها، جستجوهای اخیر، فیلترها
+│     └─ ui/                 ← ViewModel و صفحه‌ها/شیت‌ها
+├─ scripts/release-notes.sh  ← یادداشت نسخه را از CHANGELOG.md می‌خواند
+├─ docs/                     ← لوگو و تصویرها
+├─ CHANGELOG.md
 └─ README.md
 ```
 
-<div dir="rtl" markdown="1">
+## معماری
 
-## چرا این معماری؟
+- **بدون سرور اینترنتی.** هر دو رابط مستقیم با API سامانه‌ی کتابخانه‌ها کار می‌کنند. وب‌اپ دو حالت دارد: با هلپر (درخواست‌ها از `/api/proxy/…` می‌روند) و حالت مستقیم (بدون هلپر).
+- **همه‌ی داده‌های کاربر روی خود دستگاه می‌مانند:** ذخیره‌ی کتاب‌ها، جستجوهای اخیر و فیلترها در وب در `localStorage` و در اندروید در `SharedPreferences` نگه داشته می‌شوند.
+- **با سامانه مهربان است:** درخواست‌های هر کتاب (کتابخانه‌ها، نسخه‌ها) فقط برای کارت‌های روی صفحه و حداکثر ۳ تا هم‌زمان فرستاده می‌شوند و پاسخ‌ها کش می‌شوند.
+- **فونت:** وزیرمتن با مجوز SIL Open Font License 1.1؛ در وب به‌صورت فایل متغیر WOFF2 و در اندروید داخل APK.
 
-</div>
+## مستندات API سامانه
 
-<div dir="rtl" markdown="1">
-
-- **صفحه‌ی خالص (`app/`):** در دو حالت کار می‌کند:
-  - وقتی با هلپر اجرا شود: درخواست‌ها از مسیر `/api/proxy/…` (همان‌وریگن، بدون مشکل CORS) می‌روند.
-  - وقتی خالص باز شود (مثلاً WebView اندروید با دسترسی کامل): درخواست‌ها مستقیم به `https://www.samanpl.ir` می‌روند.
-- **اپ اندروید (`android/`):** به هلپر و مرورگر نیاز ندارد؛ با OkHttp و یک `CookieJar` مستقیم همان endpointها را صدا می‌زند. CORS در HTTP بومی اندروید وجود ندارد.
-- **داده‌های کاربر فقط روی خود دستگاه می‌مانند:** ذخیره‌ی کتاب‌ها و سرچ‌های اخیر در وب در `localStorage` (کلیدهای `kj_bookmarks_v1` و `kj_recent_v1`) و در اندروید در `SharedPreferences` نگه داشته می‌شوند؛ هیچ حساب کاربری و سروری در کار نیست.
-- **فونت:** وزیرمتن با مجوز SIL Open Font License 1.1 (`app/assets/fonts/OFL.txt`)؛ در وب به‌صورت فایل متغیر WOFF2 و در اندروید داخل APK باندل می‌شود.
-
-</div>
-
-<div dir="rtl" markdown="1">
-
-## مستندات API سامانه (مرجع هر دو رابط)
-
-نکته‌ی مهم: دو درخواست اول یک **کوکی نشست** به نام `ASP.NET_SessionId` می‌سازند/نیاز دارند که باید در همه‌ی درخواست‌های بعدی ارسال شود (در کاتلین با `CookieJar` خودکار حل می‌شود).
-
-</div>
-
-<div dir="rtl" markdown="1">
+مرجع هر دو رابط. دو درخواست اول یک **کوکی نشست** به نام `ASP.NET_SessionId` می‌سازند که باید در همه‌ی درخواست‌های بعدی ارسال شود.
 
 ### ۱) ثبت مشخصات جستجو — `POST /ProfessionalSearch/Index`
 
 بدنه‌ی `application/x-www-form-urlencoded` (پاسخ ۲۰۰ با بدنه‌ی خالی — طبیعی است):
 
-</div>
-
 ```text
-OrgIDType=10000          ← نوع کتابخانه (10000 = نهاد کتابخانه‌های عمومی کشور)
-OrgIdOstan=10031         ← استان قم
-OrgIdShahr=11284         ← شهر قم
-OrgId=10101010           ← همه کتابخانه‌ها (10101010 = همه)
-Language=10101010        ← همه زبان‌ها
-MaterialNew=10101010     ← همه ماده‌ها
-Order=onvan_a            ← ترتیب: onvan_a/onvan_d/author_a/author_d/publisher_a/publisher_d/Pyear_a/Pyear_d
-popen1= &Field1=b200_a&types1=like&QS1=بینوایان&pclose1= &andor1=and
+OrgIDType=10000            ← نوع کتابخانه (10000 = نهاد کتابخانه‌های عمومی کشور)
+OrgIdOstan={ostanId}       ← استان (10101010 = همه‌ی استان‌ها)
+OrgIdShahr={shahrId}       ← شهر (10101010 = همه‌ی شهرها)
+OrgId={libId}              ← کتابخانه (10101010 = همه‌ی کتابخانه‌ها)
+Language=10101010          ← همه‌ی زبان‌ها
+MaterialNew=10101010       ← همه‌ی ماده‌ها
+Order=onvan_a              ← ترتیب: onvan_a/onvan_d/author_a/author_d/publisher_a/publisher_d/Pyear_a/Pyear_d
+popen1= &Field1=b200_a&types1=like&QS1={عبارت}&pclose1= &andor1=and
 popen2..10 / Field2..10=b200_a / types2..10=like / QS2..10= / pclose2..10= / andor2..10=and
 noCon=&hRecordNumber=&hNoskheId=&hOrgId=&hUserType=&linkNoskheha=
 ```
 
-<div dir="rtl" markdown="1">
+با `OrgIdOstan=10101010&OrgIdShahr=10101010` جستجو در کل کشور انجام می‌شود و با `OrgIdShahr=10101010` در همه‌ی شهرهای یک استان.
 
-### ۲) دریافت نتایج صفحه‌بندی‌شده — `POST /ProfessionalSearch/ProSearchGrid`
+### ۲) نتایج — `POST /ProfessionalSearch/ProSearchGrid`
 
 بدنه با فرمت DataTables:
-
-</div>
 
 ```text
 draw=1
@@ -199,15 +193,11 @@ columns[6][data]=buttontitle    (searchable=false, orderable=false)
 columns[7][data]=buttonlist     (searchable=false, orderable=false)
 columns[N][name]=   ← برای همه خالی
 order[0][column]=0 & order[0][dir]=asc
-start=0 & length=10
+start=0 & length=20             ← صفحه‌بندی: start = (شماره‌ی صفحه − ۱) × length
 search[value]= & search[regex]=false
 ```
 
-<div dir="rtl" markdown="1">
-
 پاسخ JSON:
-
-</div>
 
 ```json
 {
@@ -216,146 +206,98 @@ search[value]= & search[regex]=false
   "recordsFiltered": 18,
   "data": [
     {
-      "RecordNumber": 3018923,
+      "resultType": "shahr",
+      "RecordNumber": 1234567,
       "MaterialID": 1,
-      "Titles": " بینوایان ",
-      "Creators": "اثر ویکتور هوگو",
-      "publishercname": " تهران:  امیرکبیر,  1349",
-      "translators": " مستعان حسینقلی",
-      "ISBN": null,
-      "resultType": "shahr"
+      "Titles": "عنوان کتاب",
+      "Creators": "اثر پدیدآور",
+      "publishercname": "محل نشر: ناشر، سال",
+      "translators": "مترجم",
+      "ISBN": null
     }
   ]
 }
 ```
 
-<div dir="rtl" markdown="1">
+وقتی چیزی پیدا نمی‌شود، سامانه به‌جای آرایه‌ی خالی یک ردیف با `onvanAsli=NoData` برمی‌گرداند.
 
 ### ۳) کتابخانه‌های دارای یک کتاب — `POST /LSearch/LSearch/Libs_Show/`
 
-کوئری‌استرینگ + بدنه‌ی خالی `{}`:
-
-</div>
+کوئری‌استرینگ + بدنه‌ی `{}`:
 
 ```text
-POST /LSearch/LSearch/Libs_Show/?recordnumber=3018923&OrgIdOstan=10031&OrgIdShahr=11284
-Content-Type: application/x-www-form-urlencoded
-
-{}
+POST /LSearch/LSearch/Libs_Show/?recordnumber={rec}&OrgIdOstan={ostanId}&OrgIdShahr={shahrId}
 ```
 
-<div dir="rtl" markdown="1">
-
-پاسخ: آرایه‌ای از `{Website, OrgId, OrgName, BarcodeLetter}` — رکوردهایی که `BarcodeLetter="-1"` دارند باید فیلتر شوند.
-
-</div>
-
-<div dir="rtl" markdown="1">
+پاسخ: آرایه‌ای از `{Website, OrgId, OrgName, BarcodeLetter}` — رکوردهای `BarcodeLetter="-1"` باید فیلتر شوند. همین endpoint با «همه» جواب می‌دهد: با `OrgIdOstan=10101010&OrgIdShahr=10101010` همه‌ی کتابخانه‌های کشور و با `OrgIdOstan={ostanId}&OrgIdShahr=10101010` همه‌ی کتابخانه‌های یک استان. کتاب‌جو از همین برای «جستجو در شهرهای دیگر» استفاده می‌کند.
 
 ### ۴) نسخه‌های یک کتاب در یک کتابخانه — `POST /LSearch/LSearch/GetSectionsLib/`
 
-</div>
-
 ```text
-POST /LSearch/LSearch/GetSectionsLib/?recordNumber=3018923&OrgId=1241
-Content-Type: application/x-www-form-urlencoded
-
+POST /LSearch/LSearch/GetSectionsLib/?recordNumber={rec}&OrgId={libId}
 {}
 ```
 
-<div dir="rtl" markdown="1">
+پاسخ: آرایه‌ای از نسخه‌ها با فیلدهای `VaziatNoskhe` (کد وضعیت)، `EjazeAmanat`، `EjazeReserv`، `SectionName` (بخش)، `ShelfNumber` (قفسه)، `Barcode`، `ShomareSabt`، `ShomareKaterD` و غیره. رنگ‌بندی در کتاب‌جو دقیقاً مثل راهنمای خودِ سامانه:
 
-پاسخ: آرایه‌ای از نسخه‌ها با فیلدهای `VaziatNoskhe` (کد وضعیت)، `EjazeAmanat`، `EjazeReserv`، `NoskheID`، `SectionName` (بخش)، `StorageName` (کتابخانه)، `Barcode`، `ShomareSabt`، `ShomareKaterD` و غیره. رنگ‌بندی در کتاب‌جو دقیقاً مثل راهنمای خودِ سامانه:
-
-- `EjazeAmanat=true` → «موجود با اجازه‌ی امانت» (حاشیه‌ی سبز)
-- `EjazeAmanat=false` → «فاقد اجازه‌ی امانت» (حاشیه‌ی صورتی)
-- کدهای `VaziatNoskhe` در مجموعه‌ی `2, 8, 19, 20, 21, 22, 23` → «مفقود یا وجین‌شده» (حاشیه‌ی آبی)
-
-</div>
-
-<div dir="rtl" markdown="1">
+- `EjazeAmanat=true` → «موجود با اجازه‌ی امانت» (سبز)
+- `EjazeAmanat=false` → «فاقد اجازه‌ی امانت» (صورتی)
+- کدهای `VaziatNoskhe` در مجموعه‌ی `2, 8, 19, 20, 21, 22, 23` → «مفقود یا وجین‌شده» (آبی)
 
 ### ۵) مشخصات کامل کتاب — `POST /Search/FSearch/GetBookDetailsN/`
 
-</div>
-
 ```text
-POST /Search/FSearch/GetBookDetailsN/?recordNumber=3018923&matId=1&OrgIDType=10000
-Content-Type: application/x-www-form-urlencoded
-
+POST /Search/FSearch/GetBookDetailsN/?recordNumber={rec}&matId={matId}&OrgIDType={orgType}
 {}
 ```
 
-<div dir="rtl" markdown="1">
-
-پاسخ: آرایه‌ای با یک عضو شامل `Title, Creator, Creators, Translator, Nasher, MahalNashr, saleNashr, mozoe, shabak, TedadSafhe, Yaddasht, Chekide, RadeAsliD, langName, matName, TitleE, Image_Address` و غیره.
-
-</div>
-
-<div dir="rtl" markdown="1">
+پاسخ: آرایه‌ای با یک عضو شامل `Creator, Creators, Translator, Nasher, MahalNashr, saleNashr, mozoe, shabak, TedadSafhe, Yaddasht, Chekide, RadeAsliD, langName, matName, TitleE` و غیره.
 
 ### ۶) عکس واقعی جلد کتاب (میزبان تصویر جدا)
-
-</div>
 
 ```text
 https://image.samanpl.ir/CatalogImage/{floor(RecordNumber / 10000)}/{RecordNumber}.jpg
 ```
 
-<div dir="rtl" markdown="1">
+برای رکوردهای بدون عکس خطای ۴۰۴ می‌آید؛ کتاب‌جو در آن حالت از روی عنوان یک «جلد» گرافیکی می‌سازد. این میزبان جدا از `www.samanpl.ir` است و در تگ عادی `<img>` بدون مشکل CORS نمایش داده می‌شود.
 
-مثال: سندِ `3018923` → `https://image.samanpl.ir/CatalogImage/301/3018923.jpg`. برای رکوردهای بدون عکس، خطای ۴۰۴ می‌آید (در <span dir="ltr">&lt;img&gt;</span> با رویداد `error` باید به جلد جایگزین سوئیچ کرد). این میزبان جدا از `www.samanpl.ir` است و در تگ عادی `<img>` بدون مشکل CORS نمایش داده می‌شود.
-
-</div>
-
-<div dir="rtl" markdown="1">
-
-### ۷) داده‌ی لیست‌های کشویی (همه GET)
-
-</div>
+### ۷) لیست‌های کشویی (همه GET)
 
 ```text
-GET /RapidSearch/Search/GetLibOrgsType                ← انواع کتابخانه
-GET /LSearch/LSearch/GetLibOrgsOstan?parentId=10000   ← استان‌های یک نوع
-GET /LSearch/LSearch/GetLibOrgsShahr?parentId=10031   ← شهرهای یک استان
-GET /LSearch/LSearch/GetLibs?parentId=11284           ← کتابخانه‌های یک شهر
-GET /Search/MyLibrarySearch/GetLanguage               ← زبان‌ها
-GET /Search/MyLibrarySearch/GetMaterials              ← نوع ماده‌ها
-GET /Search/ProfessionalSearch/GetCascadeField?MatId=1 ← فیلدهای جستجو (MatId = شناسه‌ی ماده یا 10101010)
+GET /RapidSearch/Search/GetLibOrgsType                    ← انواع کتابخانه
+GET /LSearch/LSearch/GetLibOrgsOstan?parentId={orgType}   ← استان‌های یک نوع
+GET /LSearch/LSearch/GetLibOrgsShahr?parentId={ostanId}   ← شهرهای یک استان
+GET /LSearch/LSearch/GetLibs?parentId={shahrId}           ← کتابخانه‌های یک شهر
+GET /Search/MyLibrarySearch/GetLanguage                   ← زبان‌ها
+GET /Search/MyLibrarySearch/GetMaterials                  ← نوع ماده‌ها
+GET /Search/ProfessionalSearch/GetCascadeField?MatId={matId} ← فیلدهای جستجو (MatId = شناسه‌ی ماده یا 10101010)
 ```
 
-<div dir="rtl" markdown="1">
+هر لیست با یک مورد «همه» شروع می‌شود.
 
 ### ۸) آیکون نوع ماده (تصویر، بدون محدودیت CORS)
-
-</div>
 
 ```text
 GET https://www.samanpl.ir/Content/materialIcons/{MaterialID}.png
 ```
 
-<div dir="rtl" markdown="1">
-
 ### مقادیر ثابت مفید
-
-</div>
 
 | مقدار | معنی |
 |---|---|
-| `10101010` | «همه» (همه استان‌ها / شهرها / کتابخانه‌ها / زبان‌ها / ماده‌ها) |
+| `10101010` | «همه» (همه‌ی استان‌ها / شهرها / کتابخانه‌ها / زبان‌ها / ماده‌ها) |
 | `10000` | نهاد کتابخانه‌های عمومی کشور |
-| `10031` | استان قم |
-| `11284` | شهر قم |
 | `b200_a` | فیلد «عنوان» |
 | `like` | نوع تطبیق «شامل باشد» |
 
-<div dir="rtl" markdown="1">
-
 ## نکات
 
-- اگر تعداد نتایج در صفحه ۱ صفر بود ولی انتظار نتیجه داشتید، لایه‌ی API یک بار با تأخیر کوتاه دوباره درخواست می‌گیرد (نشست سامانه گاهی یک لحظه دیرتر جا می‌افتد). اگر خودِ درخواست ثبت مشخصات جستجو شکست بخورد، جستجو متوقف می‌شود تا نتایجِ جستجوی قبلی به‌اشتباه نشان داده نشود.
-- شمار کتابخانه‌های هر کارت و خلاصه‌ی نسخه‌های هر کتابخانه جداگانه و فقط برای مواردی که روی صفحه‌اند گرفته می‌شود (حداکثر ۳ درخواست هم‌زمان)؛ یک درخواست ناموفق «نامشخص» و «تلاش دوباره» نشان می‌دهد، نه «موجود نیست».
-- عکس جلد واقعی برای بسیاری از کتاب‌ها در سامانه نیست؛ در آن صورت صفحه از روی عنوان یک «جلد» گرافیکی می‌سازد و آیکون نوع ماده را نشان می‌دهد. وقتی عکس واقعی باشد از میزبان تصویر سامانه می‌آید (بخش ۶).
-- پوشه‌ی `_recon/` فقط روی سیستم توسعه‌دهنده است و در گیت نیست: نمونه‌ی واقعی پاسخ‌های سامانه و کوکی نشست آن تحلیل اولیه را دارد و هرگز منتشر نمی‌شود.
+- اگر تعداد نتایج در صفحه‌ی ۱ صفر بود ولی انتظار نتیجه داشتید، لایه‌ی API یک بار با تأخیر کوتاه دوباره درخواست می‌گیرد (نشست سامانه گاهی یک لحظه دیرتر جا می‌افتد). اگر خودِ درخواست ثبت مشخصات شکست بخورد، جستجو متوقف می‌شود تا نتایج جستجوی قبلی به‌اشتباه نشان داده نشود.
+- با اسکرول بی‌پایان ممکن است رکوردی بین دو درخواست در سامانه جابه‌جا شود؛ کتاب‌جو رکورد تکراری را دوباره اضافه نمی‌کند.
+- یک درخواست ناموفق «نامشخص» و «تلاش دوباره» نشان می‌دهد، نه «موجود نیست».
+
+## همکاری و گزارش مشکل
+
+پیشنهاد، انتقاد یا مشکلی دیدید؟ در [Issues](https://github.com/Mahdi-Gholami81/ketabjoo/issues) بنویسید. اگر کتاب‌جو به کارتان آمد، یک ⭐ به ریپو بدهید تا بیشتر دیده شود.
 
 </div>
