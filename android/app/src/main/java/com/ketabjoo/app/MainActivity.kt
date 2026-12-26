@@ -11,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ketabjoo.app.ui.AboutSheet
 import com.ketabjoo.app.ui.AppState
 import com.ketabjoo.app.ui.DetailsSheet
 import com.ketabjoo.app.ui.FiltersSheet
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
                         SnackbarHost(state.snackbar, Modifier.align(Alignment.BottomCenter))
                     }
                     if (state.showFilters) FiltersSheet(state)
+                    if (state.showAbout) AboutSheet(state)
                     state.selected?.let { row -> DetailsSheet(state, row) }
                 }
             }

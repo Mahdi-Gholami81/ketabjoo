@@ -1,8 +1,10 @@
 package com.ketabjoo.app.api
 
+import com.ketabjoo.app.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -14,36 +16,52 @@ object GithubUpdater {
     const val REPO_OWNER = "Mahdi-Gholami81"
     const val REPO_NAME = "ketabjoo"
 
-    val releasePageUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
+    val repoUrl = "https://github.com/$REPO_OWNER/$REPO_NAME"
+    val issuesUrl = "$repoUrl/issues"
+    val releasesUrl = "$repoUrl/releases"
+    val releasePageUrl = "$releasesUrl/latest"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    data class UpdateInfo(val latestVersion: String, val releaseUrl: String)
+    /** یک Release منتشرشده: نسخه بدون «v»، عنوان و آدرس صفحه‌اش */
+    data class Release(val version: String, val name: String, val url: String)
 
-    fun checkForUpdate(currentVersion: String): UpdateInfo? {
-        return try {
-            val req = Request.Builder()
-                .url("https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest")
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "Ketabjoo")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val obj = JSONObject(resp.body?.string() ?: return null)
-                val tag = obj.optString("tag_name", "").removePrefix("v").trim()
-                val url = obj.optString("html_url", releasePageUrl)
-                if (tag.isNotEmpty() && isNewer(tag, currentVersion)) {
-                    UpdateInfo(latestVersion = tag, releaseUrl = url)
-                } else {
-                    null
-                }
-            }
-        } catch (_: Exception) {
-            null // چک بروزرسانی هیچ‌وقت نباید اپ را دچار خطا کند
+    /** نتیجه‌ی بررسی بروزرسانی که به کاربر نشان داده می‌شود */
+    sealed interface UpdateCheck {
+        data object Checking : UpdateCheck
+        data class UpToDate(val latest: Release) : UpdateCheck
+        data class Available(val latest: Release) : UpdateCheck
+        data object Failed : UpdateCheck
+    }
+
+    /** آخرین Release را می‌خواند؛ بدون اینترنت یا اگر گیت‌هاب جواب ندهد استثنا می‌دهد */
+    fun fetchLatestRelease(): Release {
+        val req = Request.Builder()
+            .url("https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "Ketabjoo")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            val body = resp.body?.string() ?: throw IOException("empty body")
+            val obj = JSONObject(body)
+            val tag = obj.optString("tag_name", "").removePrefix("v").trim()
+            if (tag.isEmpty()) throw IOException("no tag_name")
+            return Release(
+                version = tag,
+                name = obj.optString("name", "").trim().ifEmpty { tag },
+                url = obj.optString("html_url", "").trim().ifEmpty { releasePageUrl }
+            )
         }
+    }
+
+    /** آخرین ریلیز را با نسخه‌ی نصب‌شده می‌سنجد */
+    fun check(): UpdateCheck {
+        val latest = fetchLatestRelease()
+        return if (isNewer(latest.version, BuildConfig.VERSION_NAME)) UpdateCheck.Available(latest) else UpdateCheck.UpToDate(latest)
     }
 }
 

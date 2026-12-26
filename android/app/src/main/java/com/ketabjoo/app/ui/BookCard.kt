@@ -33,8 +33,10 @@ import com.ketabjoo.app.model.BookRow
 @Composable
 fun BookCard(state: AppState, row: BookRow, modifier: Modifier = Modifier) {
     // شمار کتابخانه‌ها فقط برای کارت‌هایی پرسیده می‌شود که روی صفحه‌اند (LazyColumn فقط همان‌ها را می‌سازد)
-    LaunchedEffect(row.recordNumber) { state.ensureLibCount(row) }
+    LaunchedEffect(row.recordNumber, state.scopeKey) { state.ensureLibCount(row) }
     val saved = state.isSaved(row)
+    // در مکان فعلی نیست؟ کارت پیشنهاد می‌دهد در شهرهای دیگر بگردیم (در کل کشور که باشیم جای دیگری نمی‌ماند)
+    val elsewhere: (() -> Unit)? = if (state.filters.wholeCountry) null else ({ state.openDetails(row) })
 
     Card(
         onClick = { state.openDetails(row) },
@@ -76,7 +78,11 @@ fun BookCard(state: AppState, row: BookRow, modifier: Modifier = Modifier) {
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                LibCountChip(count = state.libCounts[row.recordNumber], onRetry = { state.retryLibCount(row) })
+                LibCountChip(
+                    count = state.libCounts[row.recordNumber],
+                    elsewhere = elsewhere,
+                    onRetry = { state.retryLibCount(row) }
+                )
             }
             // نشانِ کتاب؛ کلیکش به کارت (باز کردن جزئیات) نمی‌رسد
             IconToggleButton(checked = saved, onCheckedChange = { state.toggleBookmark(row) }) {
@@ -90,14 +96,17 @@ fun BookCard(state: AppState, row: BookRow, modifier: Modifier = Modifier) {
     }
 }
 
-/** برچسب «موجود در N کتابخانه» — خطای شبکه «نامشخص» نشان داده می‌شود، نه «موجود نیست» */
+/**
+ * برچسب «موجود در N کتابخانه» — خطای شبکه «نامشخص» نشان داده می‌شود، نه «موجود نیست».
+ * وقتی کتاب در مکان فعلی نیست و [elsewhere] تهی نیست، برچسب دکمه می‌شود: جستجو در شهرهای دیگر.
+ */
 @Composable
-private fun LibCountChip(count: LibCount?, onRetry: () -> Unit) {
+private fun LibCountChip(count: LibCount?, elsewhere: (() -> Unit)?, onRetry: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val text: String
     val container: Color
     val content: Color
-    var retry = false
+    var onClick: (() -> Unit)? = null
     when {
         count == null || count.loading -> {
             text = "در حال دریافت کتابخانه‌ها…"
@@ -108,10 +117,16 @@ private fun LibCountChip(count: LibCount?, onRetry: () -> Unit) {
             text = "کتابخانه‌ها: نامشخص — تلاش دوباره"
             container = scheme.error.copy(alpha = 0.12f)
             content = scheme.error
-            retry = true
+            onClick = onRetry
+        }
+        count.value == 0 && elsewhere != null -> {
+            text = "در این مکان نیست — جستجو در شهرهای دیگر"
+            container = scheme.secondary.copy(alpha = 0.14f)
+            content = scheme.secondary
+            onClick = elsewhere
         }
         count.value == 0 -> {
-            text = "در کتابخانه‌ها موجود نیست"
+            text = "در کتابخانه‌های کشور موجود نیست"
             container = scheme.surfaceVariant
             content = scheme.onSurfaceVariant
         }
@@ -124,7 +139,7 @@ private fun LibCountChip(count: LibCount?, onRetry: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = container,
-        modifier = Modifier.then(if (retry) Modifier.clickable(onClick = onRetry) else Modifier)
+        modifier = Modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Text(
             text,

@@ -57,24 +57,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isFinite
+import com.ketabjoo.app.api.PERSIAN_ORDER
 import com.ketabjoo.app.api.SamanplApi
 import com.ketabjoo.app.model.BookDetails
 import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.CopyInfo
 import com.ketabjoo.app.model.LibraryRef
 import kotlinx.coroutines.launch
-import java.text.Collator
-import java.util.Locale
-
-/** مرتب‌سازی الفبایی فارسی نام کتابخانه‌ها */
-private val LIBRARY_ORDER: Comparator<LibraryRef> = run {
-    val collator = Collator.getInstance(Locale("fa", "IR"))
-    Comparator { a, b -> collator.compare(a.name, b.name) }
-}
 
 /**
  * جزئیات کتاب (سطح اول): هدر با جلد و مشخصات کوتاه، نوار «موجود در N کتابخانه» و فهرست کتابخانه‌ها.
  * لمس هر کتابخانه [LibrarySheet] را (سطح دوم) روی همین شیت باز می‌کند.
+ * کتابخانه‌ها برای مکان جستجوی فعلی هستند؛ با «جستجو در شهرهای دیگر» ([FinderController]) از سراسر کشور
+ * پرس‌وجو می‌شود — و اگر کتاب در این مکان نباشد این جستجو خودش شروع می‌شود.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -88,6 +83,8 @@ fun DetailsSheet(state: AppState, row: BookRow) {
     /** نسخه‌های هر کتابخانه برای خلاصه‌ی ردیفش: غایب = در حال دریافت، null = دریافت ناموفق */
     val summaries = remember(row.recordNumber) { mutableStateMapOf<String, List<CopyInfo>?>() }
     val scope = rememberCoroutineScope()
+    val finder = rememberFinder(row, state.filters)
+    val wholeCountry = state.filters.wholeCountry
 
     fun load() {
         scope.launch {
@@ -118,6 +115,10 @@ fun DetailsSheet(state: AppState, row: BookRow) {
     }
 
     LaunchedEffect(row.recordNumber) { load() }
+    // در مکان فعلی نیست؟ بی‌درنگ از کل کشور پرس‌وجو می‌شود (یک درخواست) تا پیشنهاد «شهرهای دیگر» آماده باشد
+    LaunchedEffect(libs?.size) {
+        if (libs?.isEmpty() == true && !wholeCountry && finder.phase == FinderPhase.Idle) finder.start()
+    }
 
     ModalBottomSheet(
         onDismissRequest = { state.closeDetails() },
@@ -126,7 +127,7 @@ fun DetailsSheet(state: AppState, row: BookRow) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // هدر و نوار ثابت می‌مانند؛ فقط فهرست اسکرول می‌کند و از نصف ارتفاع بیشتر نمی‌شود
             val listMaxHeight = (if (maxHeight.isFinite) maxHeight else LocalConfiguration.current.screenHeightDp.dp) * 0.5f
-            val sorted = remember(libs) { libs?.sortedWith(LIBRARY_ORDER) }
+            val sorted = remember(libs) { libs?.sortedWith(compareBy(PERSIAN_ORDER) { it.name }) }
 
             Column(Modifier.fillMaxWidth()) {
                 BookHeader(
@@ -135,44 +136,57 @@ fun DetailsSheet(state: AppState, row: BookRow) {
                     saved = state.isSaved(row),
                     onToggleSave = { state.toggleBookmark(row) }
                 )
-                when {
-                    libsFailed -> SectionMessage(
-                        Icons.Filled.CloudOff,
-                        "دریافت کتابخانه‌ها ممکن نشد",
-                        retryLabel = "تلاش دوباره",
-                        onRetry = { load() }
-                    )
-                    sorted == null -> LibrariesSkeleton()
-                    sorted.isEmpty() -> SectionMessage(
-                        Icons.Filled.LocalLibrary,
-                        "در کتابخانه‌های انتخاب‌شده موجود نیست"
-                    )
-                    else -> {
-                        AvailabilityBanner(sorted.size)
-                        LazyColumn(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = listMaxHeight),
-                            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            item(key = "specs") {
-                                SpecsExpander(
-                                    details = details,
-                                    failed = detailsFailed,
-                                    expanded = specsExpanded,
-                                    onToggle = { specsExpanded = !specsExpanded }
+                // تا فهرست این مکان نیامده باشد هنوز چیزی برای گفتن نیست (اسکلتون می‌آید)
+                if (libsFailed || sorted != null) {
+                    if (finder.phase != FinderPhase.Idle) {
+                        FinderHeader(wholeCountry, onClose = { finder.reset() })
+                    } else {
+                        if (!sorted.isNullOrEmpty()) AvailabilityBanner(sorted.size, wholeCountry)
+                        FinderEntryButton(wholeCountry) { finder.launch() }
+                    }
+                }
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = listMaxHeight),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    item(key = "specs") {
+                        SpecsExpander(
+                            details = details,
+                            failed = detailsFailed,
+                            expanded = specsExpanded,
+                            onToggle = { specsExpanded = !specsExpanded }
+                        )
+                    }
+                    if (finder.phase != FinderPhase.Idle) {
+                        finderItems(finder) { state.openLibrary(it) }
+                    } else {
+                        when {
+                            libsFailed -> item(key = "libs-error") {
+                                SectionMessage(
+                                    Icons.Filled.CloudOff,
+                                    "دریافت کتابخانه‌های این مکان ممکن نشد",
+                                    retryLabel = "تلاش دوباره",
+                                    onRetry = { load() }
                                 )
                             }
-                            item(key = "libs-title") { SectionTitle("کتابخانه‌ها") }
-                            items(sorted, key = { it.orgId }) { lib ->
-                                LibraryRow(
-                                    lib = lib,
-                                    copies = summaries[lib.orgId],
-                                    loading = !summaries.containsKey(lib.orgId),
-                                    onOpen = { state.openLibrary(lib) },
-                                    onVisible = { prefetchCopies(lib.orgId) }
-                                )
+                            sorted == null -> items(5, key = { "sk$it" }) { SkeletonLibRow() }
+                            sorted.isEmpty() -> item(key = "libs-none") {
+                                SectionMessage(Icons.Filled.LocalLibrary, "در کتابخانه‌های این مکان موجود نیست")
+                            }
+                            else -> {
+                                item(key = "libs-title") { SectionTitle("کتابخانه‌ها") }
+                                items(sorted, key = { it.orgId }) { lib ->
+                                    LibraryRow(
+                                        lib = lib,
+                                        copies = summaries[lib.orgId],
+                                        loading = !summaries.containsKey(lib.orgId),
+                                        onOpen = { state.openLibrary(lib) },
+                                        onVisible = { prefetchCopies(lib.orgId) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -252,7 +266,7 @@ private fun BookHeader(row: BookRow, details: BookDetails?, saved: Boolean, onTo
 
 /** نوار «موجود در N کتابخانه» — بالای فهرست و ثابت */
 @Composable
-private fun AvailabilityBanner(count: Int) {
+private fun AvailabilityBanner(count: Int, wholeCountry: Boolean) {
     val content = MaterialTheme.colorScheme.onSecondaryContainer
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -275,7 +289,8 @@ private fun AvailabilityBanner(count: Int) {
                     color = content
                 )
                 Text(
-                    "لمس هر کتابخانه، نسخه‌های آن را باز می‌کند",
+                    if (wholeCountry) "در سراسر کشور — لمس هر کتابخانه، نسخه‌های آن را باز می‌کند"
+                    else "در مکان انتخاب‌شده — لمس هر کتابخانه، نسخه‌های آن را باز می‌کند",
                     style = MaterialTheme.typography.labelSmall,
                     color = content.copy(alpha = 0.8f)
                 )
@@ -286,7 +301,7 @@ private fun AvailabilityBanner(count: Int) {
 
 /** یک کتابخانه در فهرست: کاشی رنگی، نام و خلاصه‌ی زنده‌ی نسخه‌ها */
 @Composable
-private fun LibraryRow(
+internal fun LibraryRow(
     lib: LibraryRef,
     copies: List<CopyInfo>?,
     loading: Boolean,
@@ -395,20 +410,16 @@ private fun SpecsExpander(details: BookDetails?, failed: Boolean, expanded: Bool
     }
 }
 
-/** ردیف‌های جای‌نگه‌دار تا فهرست کتابخانه‌ها برسد */
+/** ردیف جای‌نگه‌دار تا فهرست کتابخانه‌ها برسد */
 @Composable
-private fun LibrariesSkeleton() {
-    Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        repeat(5) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ShimmerBox(Modifier.size(40.dp), shape = RoundedCornerShape(12.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    ShimmerBox(Modifier.width(150.dp).height(16.dp))
-                    Spacer(Modifier.height(8.dp))
-                    ShimmerBox(Modifier.width(90.dp).height(12.dp))
-                }
-            }
+private fun SkeletonLibRow() {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 7.dp)) {
+        ShimmerBox(Modifier.size(40.dp), shape = RoundedCornerShape(12.dp))
+        Spacer(Modifier.width(12.dp))
+        Column {
+            ShimmerBox(Modifier.width(150.dp).height(16.dp))
+            Spacer(Modifier.height(8.dp))
+            ShimmerBox(Modifier.width(90.dp).height(12.dp))
         }
     }
 }

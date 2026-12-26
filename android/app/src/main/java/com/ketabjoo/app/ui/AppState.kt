@@ -15,10 +15,14 @@ import com.ketabjoo.app.BuildConfig
 import com.ketabjoo.app.api.GithubUpdater
 import com.ketabjoo.app.api.SamanplApi
 import com.ketabjoo.app.data.LocalStore
+import com.ketabjoo.app.data.mergeRows
+import com.ketabjoo.app.data.noMorePages
+import com.ketabjoo.app.data.pickId
 import com.ketabjoo.app.data.pushRecent
 import com.ketabjoo.app.data.showsRecentHistory
 import com.ketabjoo.app.data.suggestQueries
 import com.ketabjoo.app.data.toggleBookmark as toggleInList
+import com.ketabjoo.app.model.ALL
 import com.ketabjoo.app.model.Bookmark
 import com.ketabjoo.app.model.BookRow
 import com.ketabjoo.app.model.DropdownItem
@@ -46,11 +50,14 @@ data class LibCount(
     val failed: Boolean = false,
 )
 
-/** پیش‌فرض‌های فیلتر: کتابخانه‌های عمومی شهر قم */
-private val DEFAULTS = Filters()
+/** چند ردیف در هر صفحه‌ی نتایج؛ صفحه‌های بعدی با رسیدن به انتهای فهرست می‌آیند */
+const val PAGE_SIZE = 20
 
 /** پیام خطای پاسخ غیر JSON در [SamanplApi] */
 private const val INVALID_RESPONSE = "پاسخ نامعتبر از سامانه"
+
+/** گام‌های زنجیره‌ی لیست‌های وابسته: نوع کتابخانه → استان → شهر → کتابخانه */
+private enum class Cascade { Ostans, Cities, Libs }
 
 /**
  * وضعیت کل اپ — یک ViewModel با stateهای Compose.
@@ -69,10 +76,22 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var errorMsg by mutableStateOf<String?>(null)
     var total by mutableStateOf(0)
     var rows by mutableStateOf<List<BookRow>>(emptyList())
-    var page by mutableStateOf(1)
-    var pageSize by mutableStateOf(10)
+
+    /** شماره‌ی آخرین صفحه‌ای که به انتهای فهرست چسبیده؛ صفر یعنی هنوز هیچ نتیجه‌ای نیست */
+    var page by mutableStateOf(0)
+    var endReached by mutableStateOf(false)
+    var loadingMore by mutableStateOf(false)
+    var loadMoreFailed by mutableStateOf(false)
+
+    /** فیلترهای اعمال‌شده — مکان جستجو و دامنه‌ی کتابخانه‌های هر کتاب همان‌هایی است که با آن‌ها ساخته شده */
     var filters by mutableStateOf(Filters())
+        private set
+
+    /** پیش‌نویس فیلترها در شیت؛ فقط با «اعمال» جای [filters] را می‌گیرد */
+    var draft by mutableStateOf(Filters())
+        private set
     var showFilters by mutableStateOf(false)
+    var showAbout by mutableStateOf(false)
 
     /** کتاب بازشده در شیت جزئیات؛ با بسته‌شدنش شیت کتابخانه هم بسته می‌شود */
     private var openBook by mutableStateOf<BookRow?>(null)
@@ -88,7 +107,13 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     /** به‌ازای هر شماره‌ی سند؛ با mutableStateMap تا تغییر شمار یک کارت فقط همان کارت را بازترسیم کند */
     val libCounts = mutableStateMapOf<Long, LibCount>()
-    var updateInfo by mutableStateOf<GithubUpdater.UpdateInfo?>(null)
+
+    /** نسخه‌ی جدیدتر از نسخه‌ی نصب‌شده — نشان «دریافت» روی صفحه‌ی خانه */
+    var updateInfo by mutableStateOf<GithubUpdater.Release?>(null)
+
+    /** نتیجه‌ی بررسی دستی بروزرسانی در شیت «درباره» */
+    var updateCheck by mutableStateOf<GithubUpdater.UpdateCheck?>(null)
+
     val snackbar = SnackbarHostState()
 
     /** کتاب‌های نشان‌شده، جدیدترین اول */
@@ -102,166 +127,225 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var recentSearches by mutableStateOf<List<String>>(emptyList())
         private set
 
-    private var searchJob: Job? = null
-    private var cascadeJob: Job? = null
-
-    // ---------- لیست‌های کشویی (با پیش‌فرض‌های سریع) ----------
+    // ---------- لیست‌های کشویی ----------
+    // تا رسیدن لیست واقعی، هر کدام فقط «همه» را دارد تا جستجو با هر مقداری ممکن بماند
     var orgTypes by mutableStateOf(listOf(DropdownItem("10000", "نهاد کتابخانه‌های عمومی کشور")))
-    var ostans by mutableStateOf(listOf(DropdownItem("10031", "استان قم")))
-    var cities by mutableStateOf(listOf(DropdownItem("11284", "قم")))
-    var libs by mutableStateOf(listOf(DropdownItem("10101010", "همه کتابخانه ها")))
-    var langs by mutableStateOf(listOf(DropdownItem("10101010", "همه زبان ها")))
-    var mats by mutableStateOf(listOf(DropdownItem("10101010", "همه ماده ها")))
+    var ostans by mutableStateOf(listOf(DropdownItem(ALL, "همه استان ها")))
+    var cities by mutableStateOf(listOf(DropdownItem(ALL, "همه شهرها")))
+    var libs by mutableStateOf(listOf(DropdownItem(ALL, "همه کتابخانه ها")))
+    var langs by mutableStateOf(listOf(DropdownItem(ALL, "همه زبان ها")))
+    var mats by mutableStateOf(listOf(DropdownItem(ALL, "همه ماده ها")))
     var fields by mutableStateOf(listOf(DropdownItem("b200_a", "عنوان")))
 
-    init {
-        loadLocalData()
-        loadMeta()
-        checkUpdate()
-    }
+    /** لیست‌هایی که همین حالا در حال دریافت‌اند («ostans»، «cities»، «libs»، «fields») */
+    val metaLoading = mutableStateMapOf<String, Boolean>()
 
-    private fun loadLocalData() {
+    private var searchJob: Job? = null
+    private var moreJob: Job? = null
+    private var cascadeJob: Job? = null
+
+    init {
         viewModelScope.launch {
-            val (saved, recent) = withContext(Dispatchers.IO) {
-                store.loadBookmarks() to store.loadRecentSearches()
+            val (saved, recent, savedFilters) = withContext(Dispatchers.IO) {
+                Triple(store.loadBookmarks(), store.loadRecentSearches(), store.loadFilters())
             }
             bookmarks = saved
             recentSearches = recent
+            val initial = savedFilters ?: Filters()
+            filters = initial
+            draft = initial
+            loadMeta(initial)
         }
+        checkUpdate()
     }
 
-    /** لیست خالی را مثل «دریافت نشد» می‌گیرد تا پیش‌فرض‌های سریع سر جایشان بمانند */
+    /** لیست خالی را مثل «دریافت نشد» می‌گیرد تا فیلترهای ذخیره‌شده سر جایشان بمانند */
     private suspend fun <T> fetchOrDefault(block: suspend () -> List<T>): List<T>? =
         runSuspendCatching { block() }.getOrNull()?.takeIf { it.isNotEmpty() }
 
-    private fun loadMeta() {
-        viewModelScope.launch {
-            val f = filters
-            coroutineScope {
-                val libTypes = async { fetchOrDefault { SamanplApi.listLibTypes() } }
-                val languages = async { fetchOrDefault { SamanplApi.listLanguages() } }
-                val materials = async { fetchOrDefault { SamanplApi.listMaterials() } }
-                val fieldList = async { fetchOrDefault { SamanplApi.listFields(f.mat) } }
+    /** لیست‌های پایه و زنجیره‌ی وابسته را می‌خواند؛ مقدار ذخیره‌شده فقط اگر در لیست واقعی موجود باشد می‌ماند */
+    private suspend fun loadMeta(initial: Filters) {
+        coroutineScope {
+            val libTypes = async { fetchOrDefault { SamanplApi.listLibTypes() } }
+            val languages = async { fetchOrDefault { SamanplApi.listLanguages() } }
+            val materials = async { fetchOrDefault { SamanplApi.listMaterials() } }
+            val fieldList = async { fetchOrDefault { SamanplApi.listFields(initial.mat) } }
 
-                // زنجیره‌ی استان → شهر → کتابخانه: هر گام پس از انتخاب گام قبل
-                fetchOrDefault { SamanplApi.listOstans(f.orgType) }?.let { ostans = it }
-                val ostan = pick(ostans, DEFAULTS.ostan)
-                fetchOrDefault { SamanplApi.listCities(ostan) }?.let { cities = it }
-                val city = pick(cities, DEFAULTS.city)
-                fetchOrDefault { SamanplApi.listLibs(city) }?.let { libs = it }
-                if (filters == f) {   // اگر کاربر در این بین فیلتری عوض نکرده باشد
-                    filters = f.copy(ostan = ostan, city = city, lib = pick(libs, DEFAULTS.lib))
-                }
+            runCascade(Cascade.Ostans)
 
-                libTypes.await()?.let { orgTypes = it }
-                languages.await()?.let { langs = it }
-                materials.await()?.let { mats = it }
+            libTypes.await()?.let { orgTypes = it }
+            languages.await()?.let { langs = it }
+            materials.await()?.let { mats = it }
+            if (draft.mat == initial.mat) {   // وگرنه کاربر ماده را در شیت عوض کرده و لیست خودش می‌آید
                 fieldList.await()?.let { fields = it }
-                if (filters.field == f.field) filters = filters.copy(field = pick(fields, DEFAULTS.field))
+                draft = draft.copy(field = pickId(fields, draft.field))
             }
         }
+        // اگر کاربر در این بین فیلتری عوض نکرده باشد، مقدار تاییدشده همان فیلتر اعمال‌شده است
+        if (filters == initial && !showFilters) filters = draft
     }
 
-    /** چک بروزرسانی با هر ورود به برنامه (یک بار برای هر عمر ViewModel) */
-    private fun checkUpdate() {
+    /** با هر ورود به برنامه یک بار خودکار بررسی می‌شود؛ [manual] نتیجه را در شیت «درباره» نشان می‌دهد */
+    fun checkUpdate(manual: Boolean = false) {
+        if (manual) updateCheck = GithubUpdater.UpdateCheck.Checking
         viewModelScope.launch {
-            updateInfo = withContext(Dispatchers.IO) {
-                runCatching { GithubUpdater.checkForUpdate(BuildConfig.VERSION_NAME) }.getOrNull()
+            val result = withContext(Dispatchers.IO) { runCatching { GithubUpdater.check() }.getOrNull() }
+            when (result) {
+                is GithubUpdater.UpdateCheck.Available -> updateInfo = result.latest
+                is GithubUpdater.UpdateCheck.UpToDate -> updateInfo = null
+                else -> Unit
             }
+            if (manual) updateCheck = result ?: GithubUpdater.UpdateCheck.Failed
         }
     }
 
-    // ---------- تغییر فیلترهای زنجیره‌ای ----------
+    // ---------- فیلترها: پیش‌نویس در شیت، اعمال با دکمه ----------
 
-    private fun pick(items: List<DropdownItem>, preferred: String): String =
-        if (items.any { it.id == preferred }) preferred
-        else (items.firstOrNull { it.id == DEFAULTS.lib }?.id ?: items.firstOrNull()?.id ?: preferred)
+    fun openFilters() {
+        draft = filters
+        syncMeta()
+        showFilters = true
+    }
 
-    /** زنجیره‌ی لیست‌های وابسته را بعد از تغییر نوع کتابخانه/استان/شهر از نو می‌خواند */
-    private fun reloadCascade() {
+    /** بستن شیت بدون اعمال: پیش‌نویس دور ریخته می‌شود و لیست‌ها دوباره برای فیلترهای اعمال‌شده چیده می‌شوند */
+    fun dismissFilters() {
+        showFilters = false
+        if (draft != filters) {
+            draft = filters
+            syncMeta()
+        }
+    }
+
+    /** «اعمال»: پیش‌نویس فیلتر اعمال‌شده می‌شود، ذخیره می‌شود و جستجوی فعلی (اگر هست) با آن تکرار می‌شود */
+    fun applyFilters() {
+        showFilters = false
+        if (draft != filters) {
+            filters = draft
+            store.saveFilters(filters)
+        }
+        val q = query.trim().ifBlank { lastQuery.trim() }
+        if (q.isNotBlank()) runSearch(q)
+    }
+
+    fun resetDraft() {
+        draft = Filters()
+        syncMeta()
+    }
+
+    /** تغییر یکی از فیلترهای پیش‌نویس؛ لیست‌های وابسته‌ی بعدی برای مقدار تازه خوانده می‌شوند */
+    fun setDraft(key: String, value: String) {
+        cascadeJob?.cancel()
+        when (key) {
+            "orgType" -> { draft = draft.copy(orgType = value); reload(Cascade.Ostans) }
+            "ostan" -> { draft = draft.copy(ostan = value); reload(Cascade.Cities) }
+            "city" -> { draft = draft.copy(city = value); reload(Cascade.Libs) }
+            "mat" -> {
+                draft = draft.copy(mat = value)
+                // فیلدهای جستجو به نوع ماده وابسته‌اند
+                cascadeJob = viewModelScope.launch {
+                    fields = loadMetaList("fields") { SamanplApi.listFields(value) }
+                    draft = draft.copy(field = pickId(fields, draft.field))
+                }
+            }
+            "lib" -> draft = draft.copy(lib = value)
+            "lang" -> draft = draft.copy(lang = value)
+            "field" -> draft = draft.copy(field = value)
+            "match" -> draft = draft.copy(match = value)
+            "order" -> draft = draft.copy(order = value)
+        }
+    }
+
+    private fun reload(from: Cascade) {
+        cascadeJob = viewModelScope.launch { runCascade(from) }
+    }
+
+    /** لیست‌ها را دوباره با پیش‌نویس فعلی هماهنگ می‌کند (وقتی باز یا بسته شدن شیت مقدارها را عوض کرد) */
+    private fun syncMeta() {
         cascadeJob?.cancel()
         cascadeJob = viewModelScope.launch {
-            val f = filters
-            fetchOrDefault { SamanplApi.listOstans(f.orgType) }?.let { ostans = it }
-            val ostan = pick(ostans, DEFAULTS.ostan)
-            filters = filters.copy(ostan = ostan)
-
-            fetchOrDefault { SamanplApi.listCities(ostan) }?.let { cities = it }
-            val city = pick(cities, DEFAULTS.city)
-            filters = filters.copy(city = city)
-
-            fetchOrDefault { SamanplApi.listLibs(city) }?.let { libs = it }
-            filters = filters.copy(lib = pick(libs, DEFAULTS.lib))
+            runCascade(Cascade.Ostans)
+            fields = loadMetaList("fields") { SamanplApi.listFields(draft.mat) }
         }
     }
 
-    fun setOrgType(v: String) {
-        filters = filters.copy(orgType = v)
-        reloadCascade()
+    /** لیست فعلی هر کلید — در شیت فیلترها همان لیست نشان داده می‌شود */
+    private fun currentList(key: String): List<DropdownItem> = when (key) {
+        "ostans" -> ostans
+        "cities" -> cities
+        "libs" -> libs
+        else -> fields
     }
 
-    fun setOstan(v: String) {
-        filters = filters.copy(ostan = v)
-        reloadCascade()
+    /** لیستی وابسته را می‌خواند؛ تا رسیدن جواب در [metaLoading] است و در خطا لیست قبلی می‌ماند */
+    private suspend fun loadMetaList(key: String, fetch: suspend () -> List<DropdownItem>): List<DropdownItem> {
+        metaLoading[key] = true
+        val list = try {
+            fetchOrDefault { fetch() }
+        } finally {
+            metaLoading.remove(key)
+        }
+        return list ?: currentList(key)
     }
 
-    fun setCity(v: String) {
-        filters = filters.copy(city = v)
-        reloadCascade()
-    }
-
-    fun setFilter(key: String, value: String) {
-        when (key) {
-            "lib" -> filters = filters.copy(lib = value)
-            "lang" -> filters = filters.copy(lang = value)
-            "mat" -> {
-                filters = filters.copy(mat = value)
-                // فیلدهای جستجو به نوع ماده وابسته‌اند
-                cascadeJob?.cancel()
-                cascadeJob = viewModelScope.launch {
-                    fetchOrDefault { SamanplApi.listFields(value) }?.let { fields = it }
-                    filters = filters.copy(field = pick(fields, DEFAULTS.field))
-                }
-            }
-            "field" -> filters = filters.copy(field = value)
-            "match" -> filters = filters.copy(match = value)
-            "order" -> filters = filters.copy(order = value)
+    /**
+     * زنجیره‌ی استان → شهر → کتابخانه را از [from] به پایین برای پیش‌نویس فعلی می‌خواند.
+     * در هر گام مقدار انتخاب‌شده می‌ماند اگر در لیست تازه باشد؛ وگرنه به «همه» می‌افتد —
+     * پس عوض کردن استان، شهر را به مقدار از پیش تعیین‌شده برنمی‌گرداند.
+     */
+    private suspend fun runCascade(from: Cascade) {
+        if (from <= Cascade.Ostans) {
+            ostans = loadMetaList("ostans") { SamanplApi.listOstans(draft.orgType) }
+            draft = draft.copy(ostan = pickId(ostans, draft.ostan))
+        }
+        if (from <= Cascade.Cities) {
+            cities = loadMetaList("cities") { SamanplApi.listCities(draft.ostan) }
+            draft = draft.copy(city = pickId(cities, draft.city))
+        }
+        if (from <= Cascade.Libs) {
+            libs = loadMetaList("libs") { SamanplApi.listLibs(draft.city) }
+            draft = draft.copy(lib = pickId(libs, draft.lib))
         }
     }
 
-    // ---------- جستجو ----------
+    // ---------- جستجو (صفحه‌ی اول) و صفحه‌های بعدی (اسکرول بی‌پایان) ----------
 
-    fun runSearch(page: Int = 1) {
-        val q = query.trim()
-        if (q.isEmpty()) return
+    private fun cancelSearches() {
+        searchJob?.cancel()
+        moreJob?.cancel()
+    }
+
+    private fun resetPaging() {
+        rows = emptyList()
+        total = 0
+        page = 0
+        endReached = false
+        loadingMore = false
+        loadMoreFailed = false
+    }
+
+    /** جستجوی جدید با عبارت [q] و فیلترهای اعمال‌شده */
+    private fun runSearch(q: String) {
         val f = filters.copy(query = q)
-        searchJob?.cancel()   // جستجوی قبلی دیگر به کار نمی‌آید
+        cancelSearches()   // جستجوی قبلی دیگر به کار نمی‌آید
+        resetPaging()
+        lastQuery = q
+        screen = Screen.Results
         searchJob = viewModelScope.launch {
             loading = true
             errorMsg = null
-            screen = Screen.Results
             selected = null
-            if (page == 1) {   // جستجوی جدید: اسکلتون به‌جای نتیجه‌ی قبلی
-                rows = emptyList()
-                total = 0
-            }
             try {
-                val r = SamanplApi.search(f, page, pageSize)
-                rows = r.rows
+                val r = SamanplApi.search(f, 1, PAGE_SIZE)
+                val first = mergeRows(emptyList(), r.rows)
+                rows = first
                 total = r.total
-                lastQuery = q
-                this@AppState.page = page
-                if (page == 1) recordSearch(q)   // فقط جستجوی موفق، نه عوض کردن صفحه
+                page = 1
+                endReached = noMorePages(first, first.size, r.total)
+                recordSearch(q)   // فقط جستجوی موفق، نه صفحه‌های بعدی
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (rows.isEmpty()) {   // صفحه‌ی اول: حالت خطا با «تلاش دوباره»
-                    errorMsg = messageOf(e)
-                    total = 0
-                } else {                // عوض کردن صفحه: نتیجه‌ی فعلی می‌ماند و فقط خبر می‌دهیم
-                    val failedPage = page
-                    notifyUser("صفحه‌ی ${faNum(failedPage)} بارگذاری نشد", "تلاش دوباره") { runSearch(failedPage) }
-                }
+                errorMsg = messageOf(e)   // حالت خطا با «تلاش دوباره»
             } finally {
                 // اگر همین جستجو لغو شده باشد، جستجوی جدیدی که جای آن را گرفته هنوز در حال کار است
                 if (isActive) loading = false
@@ -270,7 +354,48 @@ class AppState(app: Application) : AndroidViewModel(app) {
     }
 
     /** جستجو با عبارت فعلی کادر (کلید جستجوی کیبورد یا دکمه) */
-    fun submitSearch() = runSearch(1)
+    fun submitSearch() {
+        val q = query.trim()
+        if (q.isNotEmpty()) runSearch(q)
+    }
+
+    /**
+     * صفحه‌ی بعد را می‌گیرد و به انتهای فهرست می‌چسباند.
+     * وقتی صفحه‌ای نمانده، درخواست دیگری در جریان است یا صفحه‌ی قبلی ناموفق بوده کاری نمی‌کند.
+     */
+    fun loadMore() {
+        if (screen != Screen.Results || loading || loadingMore || endReached || loadMoreFailed || lastQuery.isBlank()) return
+        val f = filters.copy(query = lastQuery)
+        val next = page + 1
+        moreJob = viewModelScope.launch {
+            loadingMore = true
+            try {
+                val r = SamanplApi.search(f, next, PAGE_SIZE)
+                val merged = mergeRows(rows, r.rows)
+                endReached = noMorePages(merged, merged.size - rows.size, total)
+                rows = merged
+                page = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // نتیجه‌های فعلی می‌مانند و پایین فهرست «تلاش دوباره» می‌آید
+                loadMoreFailed = true
+            } finally {
+                if (isActive) loadingMore = false
+            }
+        }
+    }
+
+    /** «تلاش دوباره»: اگر هنوز هیچ نتیجه‌ای نیست جستجو از اول تکرار می‌شود، وگرنه فقط صفحه‌ای که نیامده */
+    fun retry() {
+        if (rows.isEmpty()) {
+            val q = lastQuery.ifBlank { query.trim() }
+            if (q.isNotBlank()) runSearch(q)
+        } else {
+            loadMoreFailed = false
+            loadMore()
+        }
+    }
 
     // ---------- جستجوهای اخیر ----------
 
@@ -302,21 +427,18 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     // ---------- شمار کتابخانه‌های هر کارت ----------
 
-    private val countScope: String get() = "${filters.ostan}/${filters.city}"
-
     /**
-     * شمار کتابخانه‌های دارای [row] را می‌گیرد، فقط اگر هنوز برای همین استان/شهر گرفته نشده باشد.
+     * شمار کتابخانه‌های دارای [row] را در مکان جستجوی فعلی می‌گیرد، فقط اگر هنوز برای همین مکان گرفته نشده باشد.
      * از کارت‌هایی صدا زده می‌شود که روی صفحه هستند، پس درخواست‌ها به‌اندازه‌ی کارت‌های دیده‌شده است.
      */
     fun ensureLibCount(row: BookRow) {
         val rec = row.recordNumber
-        val f = filters
-        val scope = "${f.ostan}/${f.city}"
+        val scope = scopeKey
         val current = libCounts[rec]
         if (current != null && current.scope == scope && (current.loading || current.value != null || current.failed)) return
         libCounts[rec] = LibCount(scope = scope, loading = true)
         viewModelScope.launch {
-            val result = runSuspendCatching { SamanplApi.librariesOf(rec, f.ostan, f.city).size }
+            val result = runSuspendCatching { SamanplApi.librariesOf(rec, filters.ostan, filters.city).size }
             libCounts[rec] = result.fold(
                 onSuccess = { LibCount(scope = scope, value = it) },
                 onFailure = { LibCount(scope = scope, failed = true) }
@@ -328,6 +450,9 @@ class AppState(app: Application) : AndroidViewModel(app) {
         libCounts.remove(row.recordNumber)
         ensureLibCount(row)
     }
+
+    /** مکان جستجوی اعمال‌شده: «استان/شهر» */
+    val scopeKey: String get() = "${filters.ostan}/${filters.city}"
 
     // ---------- کتاب‌های نشان‌شده ----------
 
@@ -366,20 +491,23 @@ class AppState(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- جابه‌جایی بین صفحه‌ها ----------
+
     fun openSaved() {
-        searchJob?.cancel()
+        cancelSearches()
+        loading = false
+        loadingMore = false
         selected = null
         screen = Screen.Saved
     }
 
     fun goHome() {
-        searchJob?.cancel()
+        cancelSearches()
         screen = Screen.Home
-        rows = emptyList()
-        total = 0
+        resetPaging()
+        loading = false
         selected = null
         errorMsg = null
-        page = 1
         lastQuery = ""
         query = ""   // خانه: کادر خالی است و لمسش تاریخچه را نشان می‌دهد (آخرین جستجو اولِ همان فهرست است)
     }

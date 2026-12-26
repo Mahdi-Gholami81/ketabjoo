@@ -1,7 +1,6 @@
 package com.ketabjoo.app.ui
 
-import android.content.Intent
-import android.net.Uri
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,12 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,9 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ketabjoo.app.api.GithubUpdater
+import com.ketabjoo.app.data.hasCustomFilters
+import com.ketabjoo.app.data.scopeLabel
 
 @Composable
 fun HomeScreen(state: AppState) {
@@ -92,51 +94,34 @@ fun HomeScreen(state: AppState) {
                         .verticalScroll(rememberScrollState())
                 )
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { box.submit() },
-                        modifier = Modifier.height(48.dp),
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("جستجو", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                // جستجو و تنظیمات پیشرفته در یک کنترل؛ زیرش مکان جستجو دیده می‌شود و لمسش همان شیت فیلترها را باز می‌کند
+                SearchFilterButton(
+                    onSearch = { box.submit() },
+                    onFilters = {
+                        box.dismiss()
+                        state.openFilters()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    filtersActive = hasCustomFilters(state.filters)
+                )
+                Spacer(Modifier.height(4.dp))
+                ScopeCaption(
+                    text = scopeLabel(state.filters, state.ostans, state.cities),
+                    onClick = {
+                        box.dismiss()
+                        state.openFilters()
                     }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        onClick = {
-                            box.dismiss()
-                            state.showFilters = true
-                        },
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("تنظیمات پیشرفته", color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+                )
             }
             Spacer(Modifier.weight(1f))
-            if (!box.focused) {
-                Text(
-                    "داده‌ها از سامانه‌ی کتابخانه‌های عمومی کشور (samanpl.ir)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(16.dp))
-            }
+            if (!box.focused) HomeFooter(state, context)
         }
 
         // نشان مینیمال بروزرسانی — گوشه‌ی پایین صفحه‌ی خانه
         state.updateInfo?.let { info ->
             UpdatePill(
                 info = info,
-                onClick = {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl))
-                    )
-                },
+                onClick = { openUrl(context, info.url) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(16.dp)
@@ -159,20 +144,7 @@ private fun ColumnScope.Brand(visible: Boolean) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(bottom = 20.dp)
         ) {
-            Box(
-                Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(gradient),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.MenuBook,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(38.dp)
-                )
-            }
+            BrandMark(76.dp, 38.dp, gradient)
             Spacer(Modifier.height(14.dp))
             Text(
                 "کتاب‌جو",
@@ -182,13 +154,73 @@ private fun ColumnScope.Brand(visible: Boolean) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "جستجوی کتاب در کتابخانه‌های عمومی شهر قم",
+                "جستجوی کتاب در کتابخانه‌های عمومی کشور",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }
     }
+}
+
+/** نشان برنامه: مربع گرد با گرادیان و کتاب باز */
+@Composable
+fun BrandMark(size: Dp, iconSize: Dp, gradient: Brush) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size / 3.2f))
+            .background(gradient),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.MenuBook,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/** «مکان جستجو: …» — یادآوری دامنه‌ی فعلی و راه دومی به فیلترها */
+@Composable
+private fun ScopeCaption(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(
+            "مکان جستجو: $text",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            textAlign = TextAlign.Center
+        )
+        Icon(
+            Icons.Filled.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+/** پایین صفحه‌ی خانه: «درباره» (نسخه و بروزرسانی) و لینک پروژه در گیت‌هاب */
+@Composable
+private fun HomeFooter(state: AppState, context: Context) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { state.showAbout = true }) {
+            Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            Text("درباره‌ی کتاب‌جو", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            "·",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyLarge
+        )
+        TextButton(onClick = { openUrl(context, GithubUpdater.repoUrl) }) {
+            Text("GitHub", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 }
 
 /** آیکون نشان با شمار کتاب‌های ذخیره‌شده */
@@ -209,7 +241,7 @@ private fun SavedBooksButton(count: Int, onClick: () -> Unit, modifier: Modifier
 }
 
 @Composable
-private fun UpdatePill(info: GithubUpdater.UpdateInfo, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun UpdatePill(info: GithubUpdater.Release, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
@@ -229,7 +261,7 @@ private fun UpdatePill(info: GithubUpdater.UpdateInfo, onClick: () -> Unit, modi
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                "نسخه‌ی جدید (${faNum(info.latestVersion)}) — دریافت",
+                "نسخه‌ی جدید (${faNum(info.version)}) — دریافت",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.secondary

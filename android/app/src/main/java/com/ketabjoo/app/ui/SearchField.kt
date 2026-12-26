@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,7 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ketabjoo.app.data.hasCustomFilters
 import com.ketabjoo.app.data.showsRecentHistory
 
 /**
@@ -56,6 +60,9 @@ class SearchBox(
     private val keyboard: SoftwareKeyboardController?,
 ) {
     val interaction = MutableInteractionSource()
+
+    /** کادر جستجو — برای برگرداندن فوکوس بعد از پاک کردن متن */
+    val focusRequester = FocusRequester()
 
     var focused by mutableStateOf(false)
 
@@ -81,6 +88,12 @@ class SearchBox(
         state.query = query
         submit()
     }
+
+    /** متن کادر را پاک می‌کند و فوکوس همان‌جا می‌ماند تا کاربر بی‌درنگ چیز تازه‌ای بنویسد */
+    fun clear() {
+        state.query = ""
+        focusRequester.requestFocus()
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -100,35 +113,38 @@ fun rememberSearchBox(state: AppState): SearchBox {
 
 /**
  * کادر جستجو: بدون راهنمایی اضافه، فقط «نام کتاب…».
- * [leading] در ابتدای کادر می‌نشیند (مثل دکمه‌ی فیلتر) و دکمه‌ی جستجو و، وقتی متنی هست، پاک‌کردن در انتهایش.
+ * در انتهای کادر (سمت چپ در راست‌به‌چپ): دکمه‌ی پاک‌کردن — فقط وقتی متنی هست — و کنترل یکپارچه‌ی
+ * جستجو + تنظیمات پیشرفته. هر دو در یک ردیف می‌نشینند تا روی هم نیفتند.
  */
 @Composable
 fun SearchField(
     box: SearchBox,
     modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null,
 ) {
     val state = box.state
     OutlinedTextField(
         value = state.query,
         onValueChange = { state.query = it },
-        modifier = modifier,
+        modifier = modifier.focusRequester(box.focusRequester),
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
         placeholder = { Text("نام کتاب…", style = MaterialTheme.typography.bodyMedium) },
-        leadingIcon = leading,
         trailingIcon = {
-            if (state.query.isNotEmpty()) {
-                IconButton(onClick = { state.query = "" }) {
-                    Icon(Icons.Filled.Close, contentDescription = "پاک کردن", modifier = Modifier.size(20.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.query.isNotEmpty()) {
+                    IconButton(onClick = { box.clear() }) {
+                        Icon(Icons.Filled.Close, contentDescription = "پاک کردن", modifier = Modifier.size(20.dp))
+                    }
                 }
-            }
-            IconButton(onClick = { box.submit() }) {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = "جستجو",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                SearchFilterButton(
+                    onSearch = { box.submit() },
+                    onFilters = {
+                        box.dismiss()
+                        state.openFilters()
+                    },
+                    modifier = Modifier.width(92.dp),
+                    compact = true,
+                    filtersActive = hasCustomFilters(state.filters),
                 )
             }
         },
